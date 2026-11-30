@@ -4,7 +4,7 @@
 
 Persistent LTE/5G band enforcement for the **UniFi U5G-Max** modem on **Deutsche Telekom (Germany)**, managed automatically from your **UniFi Cloud Gateway** (UCG Fiber, UDM Pro, UDM SE).
 
-Works natively with modern **UniFi Network PostgreSQL** databases (UniFi Network 11+, `14/apps` cluster on port `5434`, database `unifi-network`) and automatically falls back to legacy **MongoDB** (`localhost:27117/ace`) if present.
+Works natively with both newer UniFi Network versions (PostgreSQL) and older versions (MongoDB) — the right database backend is detected automatically.
 
 ---
 
@@ -86,7 +86,8 @@ UniFi U5G-Max (any adopted UMBBE* hardware revision)
 
 ---
 
-## ${\color{#E20074}\textsf{Installation}}$
+<a id="installation"></a>
+## <img src="assets/heading-installation.svg" alt="Installation" height="28">
 
 ### Option 1: Direct one-line install from GitHub (recommended)
 
