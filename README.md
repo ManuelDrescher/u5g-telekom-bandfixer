@@ -1,4 +1,4 @@
-<p align="center"><img width="620" height="221" alt="image" src="https://github.com/user-attachments/assets/28bb4117-f832-4352-a065-bae51b3c469f" /></p>
+<p align="center"><img width="620" height="120" alt="723704454-28bb4117-f832-4352-a065-bae51b3c469f" src="https://github.com/user-attachments/assets/40a2251f-c417-4aaa-8e15-4f2647fb9fe7" /></p>
 
 # u5gmax-telekom-bandfixer
 
