@@ -93,11 +93,12 @@ UniFi U5G-Max (any adopted UMBBE* hardware revision)
 
 SSH into your UniFi Cloud Gateway as `root` and run:
 
+> [!NOTE]
+> When running the script, the `Checking UniFi database...` step may take a moment. Please be patient and wait for it to finish.
+
 ```bash
 curl -fsSL https://raw.githubusercontent.com/ManuelDrescher/u5g-telekom-bandfixer/main/install.sh | bash
 ```
-> [!NOTE]
-> When running the script, the `Checking UniFi database...` step may take a moment. Please be patient and wait for it to finish.
 
 All interactive prompts read directly from `/dev/tty`, so profile selection works cleanly even when piped through `bash`.
 
