@@ -28,14 +28,15 @@ Enforcing band preferences manually on the U5G-Max is not enough because:
 
 ## Telekom DE Band Profiles & Custom Band Builder
 
-Four Telekom-specific presets and an interactive custom band builder are included, and you can switch or customize them at any time via `u5gmax-telekom-bandfixer profile`:
-#	Profile	LTE (`lte_band`)	5G SA (`nr5g_sa_band`)	5G NSA (`nr5g_nsa_band`)	Best For
-1	Telekom DE (Recommended — Block n28) (default)	`1,3,7,8,20,32`	`1,78`	`1,78`	Towers with `n78` or strong `n1`. Blocks slow 700 MHz `n28`, while keeping `B8`/`B20` available for coverage and LTE fallback.
-2	Telekom DE (Mid/High-Only)	`1,3,7,32`	`1,78`	`1,78`	Strong mid-/high-band locations where the modem otherwise stays anchored on low-band `B20` (800 MHz) or `B8` (900 MHz).
-3	Telekom DE (No-n78 / 4CA LTE Focus)	`1,3,7,8,20,32`	`78` (no `n1`/`n28`)	`78` (no `n1`/`n28`)	Towers without `n78` and weak `n1` where `n78` is absent and 4-carrier LTE aggregation (`B3+B3+B8+B20`) is favored for download throughput over `n28` uplink gains.
-4	Telekom DE (All Bands + 3G Lock)	`1,3,7,8,20,32`	`1,28,78`	`1,28,78`	Towers without `n78` where `n28` improves uplink performance and 3G/WCDMA fallback remains disabled (scheduled reboots can be configured separately).
-5	Custom (Interactive Band Builder)	User-selected	User-selected	User-selected	Custom selection of LTE bands (`B1/B3/B7/B8/B20/B32` + custom) and 5G NR bands (`n1/n28/n78` + custom, or LTE-only) via the interactive checklist.
+Four Telekom-specific presets and an interactive custom band builder are built in, and you can switch or customize them at any time via `u5gmax-telekom-bandfixer profile`:
 
+| # | Profile | LTE (`lte_band`) | 5G SA (`nr5g_sa_band`) | 5G NSA (`nr5g_nsa_band`) | Best For |
+| :- | :--- | :--- | :--- | :--- | :--- |
+| **1** | Telekom DE (Recommended — Block n28) *(default)* | `1,3,7,8,20,32` | `1,78` | `1,78` | Towers with `n78` or strong `n1`. Blocks `n28` while keeping `B8`/`B20` for coverage and LTE fallback. |
+| **2** | Telekom DE (Mid/High-Only) | `1,3,7,32` | `1,78` | `1,78` | Strong mid-band locations where the modem otherwise stays anchored on low-band `B20` or `B8`. |
+| **3** | Telekom DE (No-n78 / 4CA LTE Focus) | `1,3,7,8,20,32` | `78` *(no `n1`/`n28`)* | `78` *(no `n1`/`n28`)* | Towers without `n78` and weak `n1`, prioritizing LTE download throughput (e.g. `B3+B3+B8+B20`) over 5G upload. |
+| **4** | Telekom DE (All Bands + 3G Lock) | `1,3,7,8,20,32` | `1,28,78` | `1,28,78` | Towers without `n78` where `n28` boosts 5G uplink and 3G/WCDMA stays blocked. |
+| **5** | Custom (Interactive Band Builder) | *User-selected* | *User-selected* | *User-selected* | Custom selection of LTE and 5G bands (including 4G-only) via the interactive menu. |
 
 ---
 
