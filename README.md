@@ -124,7 +124,7 @@ All interactive prompts read directly from `/dev/tty`, so profile selection work
 Open the interactive management menu (shows active database backend, U5G-Max IP, cron status, last result, live serving 5G/LTE band & signal quality, and reboot schedule):
 
 ```bash
-/data/u5gmax-telekom-bandfixer/u5gmax-telekom-bandfixer
+u5gmax-telekom-bandfixer
 ```
 
 Or run any action directly from the shell:
