@@ -34,7 +34,7 @@ Four Telekom-specific presets and an interactive custom band builder are built i
 | :- | :--- | :--- | :--- | :--- | :--- |
 | **1** | Telekom DE (Recommended — Block n28) *(default)* | `1,3,7,8,20,32` | `1,78` | `1,78` | Towers with `n78` or strong `n1`. Blocks `n28` while keeping `B8`/`B20` for coverage and LTE fallback. |
 | **2** | Telekom DE (Mid/High-Only) | `1,3,7,32` | `1,78` | `1,78` | Strong mid-band locations where the modem otherwise stays anchored on low-band `B20` or `B8`. |
-| **3** | Telekom DE (4CA LTE Focus) | `1,3,7,8,20,32` | `none` *(dummy entries)* | `none` *(dummy entries)* | Towers without `n78` and weak `n1`: sets `78` as a dummy so the modem avoids weak `n1`/`n28` and focuses on 4CA LTE download. |
+| **3** | Telekom DE (4CA LTE Focus) | `1,3,7,8,20,32` | `none` | `none` | Prioritizes 4CA LTE while blocking 5G via dummy entries |
 | **4** | Telekom DE (All Bands + 3G Lock) | `1,3,7,8,20,32` | `1,28,78` | `1,28,78` | Towers without `n78` where `n28` boosts uplink and 3G/WCDMA stays blocked. |
 | **5** | Custom (Interactive Band Builder) | *User-selected* | *User-selected* | *User-selected* | Custom selection of LTE and 5G bands (including 4G-only) via the interactive menu. |
 
