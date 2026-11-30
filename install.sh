@@ -23,7 +23,7 @@ main() {
     die()  { printf '%b✗ ERROR: %s%b\n' "$RED" "$*" "$NC" >&2; exit 1; }
 
     local _KH_TMP="" _STAGE_DIR=""
-    trap '[ -n "$_KH_TMP" ] && rm -f "$_KH_TMP"; [ -n "$_STAGE_DIR" ] && rm -rf "$_STAGE_DIR"' EXIT
+    trap '[ -n "${_KH_TMP:-}" ] && rm -f "${_KH_TMP:-}"; [ -n "${_STAGE_DIR:-}" ] && rm -rf "${_STAGE_DIR:-}"' EXIT
 
     msg ""
     msg "=== u5gmax-telekom-bandfixer installer ==="
