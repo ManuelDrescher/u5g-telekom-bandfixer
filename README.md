@@ -86,7 +86,7 @@ UniFi U5G-Max (any adopted UMBBE* hardware revision)
 
 ---
 
-## Installation
+## ${\color{#E20074}\textsf{Installation}}$
 
 ### Option 1: Direct one-line install from GitHub (recommended)
 
@@ -99,16 +99,6 @@ curl -fsSL https://raw.githubusercontent.com/ManuelDrescher/u5g-telekom-bandfixe
 > When running the script, the `Checking UniFi database...` step may take a moment. Please be patient and wait for it to finish.
 
 All interactive prompts read directly from `/dev/tty`, so profile selection works cleanly even when piped through `bash`.
-
-*(To test a specific branch instead of `main`: `curl -fsSL https://raw.githubusercontent.com/ManuelDrescher/u5g-telekom-bandfixer/<branch>/install.sh | REPO_BRANCH=<branch> bash`.)*
-
-### Option 2: Local install from cloned repository
-
-```bash
-git clone https://github.com/ManuelDrescher/u5g-telekom-bandfixer.git
-cd u5g-telekom-bandfixer
-bash install.sh
-```
 
 ### What `install.sh` Does
 
