@@ -191,4 +191,5 @@ This removes the SSH key from the U5G-Max (best-effort), deletes both cron files
 
 ## Disclaimer
 
-Not affiliated with Ubiquiti Inc. or Deutsche Telekom AG. Use at your own risk. Originally inspired by community [u5gmax-bandfix](https://github.com/royrijpma/u5gmax-bandfix) workflows and redesigned for Deutsche Telekom DE and UniFi Network PostgreSQL support. Created with the assistance of Gemini Coding.
+* Not affiliated with Ubiquiti Inc. or Deutsche Telekom AG. Use at your own risk. Originally inspired by community [u5gmax-bandfix](https://github.com/royrijpma/u5gmax-bandfix) workflows and redesigned for Deutsche Telekom DE and UniFi Network PostgreSQL support.
+* Created with the assistance of Gemini Coding.
