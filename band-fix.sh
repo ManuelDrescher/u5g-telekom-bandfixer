@@ -1,0 +1,402 @@
+#!/bin/bash
+# band-fix.sh — Enforce Telekom DE LTE/NR5G bands on UniFi U5G-Max from Cloud Gateway
+
+set -euo pipefail
+exec </dev/null
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=lib.sh
+source "$SCRIPT_DIR/lib.sh"
+
+LOG_MAX_BYTES=524288  # 512 KB
+
+log() {
+    local msg line
+    msg=$(strip_nonprintable "$*")
+    line="$(printf '[%s] %s' "$(date '+%Y-%m-%d %H:%M:%S')" "$msg")"
+    printf '%s\n' "$line" >> "$LOG_FILE"
+    [ -t 1 ] && printf '%s\n' "$line" || true
+}
+
+die() {
+    log "ERROR: $*"
+    exit 1
+}
+
+rotate_log() {
+    if [ -f "$LOG_FILE" ] && [ "$(stat -c%s "$LOG_FILE" 2>/dev/null || echo 0)" -gt "$LOG_MAX_BYTES" ]; then
+        ensure_tmp_dir
+        local _ltmp
+        _ltmp=$(mktemp "$TMP_DIR/.logrot-XXXXXX")
+        tail -n 500 "$LOG_FILE" > "$_ltmp" && mv "$_ltmp" "$LOG_FILE"
+        log "Log rotated (kept last 500 lines)"
+    fi
+}
+
+_update_known_hosts() {
+    local _old="$1" _new="$2" _kh
+    log "IP changed (${_old:-none} -> $_new) — updating known_hosts..."
+    if [ -f "$KNOWN_HOSTS" ] && [ -n "$_old" ]; then
+        ssh-keygen -R "$_old" -f "$KNOWN_HOSTS" 2>/dev/null || true
+    fi
+    _kh=$(mktemp "$TMP_DIR/.kh-XXXXXX")
+    if ! _keyscan_bg "$_new" "$_kh"; then
+        rm -f "$_kh"
+        return 1
+    fi
+    chmod 600 "$_kh"
+    mv "$_kh" "$KNOWN_HOSTS"
+    chmod 600 "$KNOWN_HOSTS"
+    printf '%s\n' "$_new" | config_write_atomic "$LAST_IP_FILE"
+    return 0
+}
+
+_refresh_credentials() {
+    local _u="" _p="" _cu="" _cp=""
+    _u=$(db_get_ssh_user 2>/dev/null) || true
+    _p=$(db_get_ssh_pass 2>/dev/null) || true
+    if [ -z "$_u" ] || [ -z "$_p" ]; then
+        log "Could not read current SSH credentials from UniFi DB — keeping cached values"
+        return 0
+    fi
+    if ! validate_ssh_user "$_u"; then
+        log "UniFi DB returned invalid SSH username — keeping cached values"
+        return 0
+    fi
+    _cu="$SSH_USER"
+    _cp="${SSH_PASS:-}"
+    if [ "$_u" = "$_cu" ] && [ "$_p" = "$_cp" ]; then
+        return 0
+    fi
+    log "UniFi SSH credentials changed (user: $_cu -> $_u) — updating config"
+    config_set_kv "SSH_USER" "$_u"
+    config_set_kv "SSH_PASS" "$_p"
+    SSH_USER="$_u"
+    SSH_PASS="$_p"
+}
+
+_reinstall_key() {
+    local _ip="$1"
+    log "Attempting SSH key reinstall via UniFi controller credentials..."
+
+    if ! command -v sshpass >/dev/null 2>&1; then
+        log "sshpass not available — cannot self-heal"
+        return 1
+    fi
+
+    # Safety check: verify target IP directly against local UniFi DB before sending password
+    local _db_ip=""
+    _db_ip=$(db_get_u5g_ip 2>/dev/null) || true
+    if [ -z "$_db_ip" ] || ! validate_ip "$_db_ip"; then
+        log "Aborting key reinstall: could not confirm modem IP against UniFi DB"
+        return 1
+    fi
+    if [ "$_db_ip" != "$_ip" ]; then
+        log "Modem IP in DB changed ($_ip -> $_db_ip) — switching target before key reinstall"
+        _ip="$_db_ip"
+        U5G_IP="$_db_ip"
+    fi
+
+    local _pass="${SSH_PASS:-}"
+    if [ -z "$_pass" ]; then
+        _pass=$(db_get_ssh_pass 2>/dev/null) || true
+    fi
+    if [ -z "$_pass" ]; then
+        log "Could not retrieve controller SSH password — cannot self-heal"
+        return 1
+    fi
+
+    log "Rescanning host key for $_ip..."
+    local _kh
+    _kh=$(mktemp "$TMP_DIR/.reinstall-kh-XXXXXX")
+    if ! _keyscan_bg "$_ip" "$_kh"; then
+        rm -f "$_kh"
+        log "Host key scan failed — modem unreachable at $_ip"
+        return 1
+    fi
+    chmod 600 "$_kh"
+    mv "$_kh" "$KNOWN_HOSTS"
+    chmod 600 "$KNOWN_HOSTS"
+    printf '%s\n' "$_ip" | config_write_atomic "$LAST_IP_FILE"
+
+    local _pf _out _err _rc=0
+    _pf=$(mktemp "$TMP_DIR/.reinstall-pf-XXXXXX")
+    _out=$(mktemp "$TMP_DIR/.reinstall-out-XXXXXX")
+    _err=$(mktemp "$TMP_DIR/.reinstall-err-XXXXXX")
+    chmod 600 "$_pf"
+    printf '%s' "$_pass" > "$_pf"
+
+    _run_bg_timeout 30 "$_out" "$_err" \
+        sshpass -f "$_pf" ssh-copy-id \
+        -i "${SSH_KEY}.pub" \
+        -o StrictHostKeyChecking=yes \
+        -o "UserKnownHostsFile=$KNOWN_HOSTS" \
+        -o ConnectTimeout=10 \
+        "${SSH_USER}@${_ip}" || _rc=$?
+
+    local _emsg=""
+    [ -s "$_err" ] && _emsg=$(strip_nonprintable "$(tail -n 1 "$_err")")
+    rm -f "$_pf" "$_out" "$_err"
+
+    if [ "$_rc" -ne 0 ]; then
+        log "ssh-copy-id failed (rc=$_rc${_emsg:+, err: $_emsg})"
+        return 1
+    fi
+
+    log "SSH key reinstalled on $_ip"
+    return 0
+}
+
+_uiwwand_call() {
+    local _payload="$1" _out _err _rc=0
+    _out=$(mktemp "$TMP_DIR/.ctl-out-XXXXXX")
+    _err=$(mktemp "$TMP_DIR/.ctl-err-XXXXXX")
+    printf '%s\n' "$_payload" | _ssh_bg "$_out" "$_err" "${SSH_OPTS[@]}" "${SSH_USER}@${U5G_IP}" "uiwwand-ctl" || _rc=$?
+    _UIWWAND_OUT=$(cat "$_out" 2>/dev/null || true)
+    _UIWWAND_ERR=$(strip_nonprintable "$(tail -n 1 "$_err" 2>/dev/null || true)")
+    rm -f "$_out" "$_err"
+    return "$_rc"
+}
+
+check_compliance() {
+    local json="$1"
+    printf '%s' "$json" | python3 -c '
+import json, sys
+
+def parse_bands(s):
+    return {int(b.strip()) for b in s.split(",") if b.strip().isdigit()}
+
+raw = sys.stdin.read()
+try:
+    current = json.loads(raw)
+    result = current.get("result", {})
+    required = {
+        "lte_band":      parse_bands(sys.argv[1]),
+        "nr5g_sa_band":  parse_bands(sys.argv[2]),
+        "nr5g_nsa_band": parse_bands(sys.argv[3]),
+    }
+    mismatches = []
+    actual_mode = result.get("mode", "")
+    if actual_mode != "5gnr,lte":
+        mismatches.append("  mode: is " + repr(actual_mode) + ", must be 5gnr,lte")
+    for key, req_bands in required.items():
+        actual_str = result.get(key, "")
+        actual_bands = parse_bands(actual_str) if actual_str else set()
+        if actual_bands != req_bands:
+            extra   = sorted(actual_bands - req_bands)
+            missing = sorted(req_bands - actual_bands)
+            parts = []
+            if extra:   parts.append(f"extra={extra}")
+            if missing: parts.append(f"missing={missing}")
+            mismatches.append(f"  {key}: " + ", ".join(parts))
+    for m in mismatches:
+        print(m)
+    sys.exit(0)
+except Exception as e:
+    print(f"Parse error: {e} — raw input: {raw[:200]}", file=sys.stderr)
+    sys.exit(1)
+' "$LTE_REQUIRED" "$NR5G_SA_REQUIRED" "$NR5G_NSA_REQUIRED"
+}
+
+# --- Initialization ---
+ensure_tmp_dir
+rotate_log
+
+LOCK_DIR="$DATA_DIR/.lock"
+if ! mkdir "$LOCK_DIR" 2>/dev/null; then
+    log "Another instance is running — exiting"
+    exit 0
+fi
+trap 'rmdir "$LOCK_DIR" 2>/dev/null || true' EXIT
+
+# --- Load configuration ---
+[ -f "$CONFIG" ] || die "Config not found: $CONFIG (run install.sh first)"
+# shellcheck source=/dev/null
+source "$CONFIG"
+: "${SSH_USER:?CONFIG missing SSH_USER}"
+validate_ssh_user "$SSH_USER" || die "Invalid SSH_USER in config"
+resolve_band_profile
+
+# --- Resolve current U5G-Max IP (cache-first) ---
+LAST_IP=""
+[ -f "$LAST_IP_FILE" ] && LAST_IP=$(strip_nonprintable "$(cat "$LAST_IP_FILE" 2>/dev/null || true)")
+
+U5G_IP=""
+if validate_ip "$LAST_IP"; then
+    U5G_IP="$LAST_IP"
+    log "U5G-Max IP (cached): $U5G_IP"
+else
+    log "No cached IP — querying UniFi DB..."
+    U5G_IP=$(db_get_u5g_ip 2>/dev/null) || U5G_IP=""
+    [ -n "$U5G_IP" ] || die "U5G-Max (UMBBE*) not found in UniFi DB and no cached IP"
+    validate_ip "$U5G_IP" || die "Invalid IP address from UniFi DB: '$(strip_nonprintable "$U5G_IP")'"
+    _update_known_hosts "" "$U5G_IP" || die "Could not scan SSH host key for $U5G_IP"
+fi
+
+SSH_OPTS=(-i "$SSH_KEY" -o BatchMode=yes -o ConnectTimeout=10 -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$KNOWN_HOSTS")
+
+# --- Verify SSH connectivity & self-heal if needed ---
+log "Checking SSH connectivity..."
+_chk_out=$(mktemp "$TMP_DIR/.chk-out-XXXXXX")
+_chk_err=$(mktemp "$TMP_DIR/.chk-err-XXXXXX")
+
+if ! printf '' | _ssh_bg "$_chk_out" "$_chk_err" "${SSH_OPTS[@]}" "${SSH_USER}@${U5G_IP}" "exit 0"; then
+    _ssh_emsg=$(strip_nonprintable "$(tail -n 1 "$_chk_err" 2>/dev/null || true)")
+    log "SSH failed at $U5G_IP${_ssh_emsg:+ ($_ssh_emsg)} — polling UniFi DB for updated IP..."
+    _fresh="" _poll=1
+    while [ "$_poll" -le 5 ]; do
+        _fresh=$(db_get_u5g_ip 2>/dev/null) || _fresh=""
+        if validate_ip "$_fresh"; then
+            break
+        fi
+        log "UniFi DB IP query returned empty (attempt $_poll/5) — retrying in 15s..."
+        sleep 15
+        _poll=$((_poll + 1))
+    done
+
+    if validate_ip "$_fresh" && [ "$_fresh" != "$U5G_IP" ]; then
+        if _update_known_hosts "$U5G_IP" "$_fresh"; then
+            U5G_IP="$_fresh"
+        else
+            log "WARNING: Host key scan failed for new IP $_fresh"
+            U5G_IP="$_fresh"
+        fi
+    fi
+
+    _refresh_credentials
+
+    if ! printf '' | _ssh_bg "$_chk_out" "$_chk_err" "${SSH_OPTS[@]}" "${SSH_USER}@${U5G_IP}" "exit 0"; then
+        if _reinstall_key "$U5G_IP"; then
+            if ! printf '' | _ssh_bg "$_chk_out" "$_chk_err" "${SSH_OPTS[@]}" "${SSH_USER}@${U5G_IP}" "exit 0"; then
+                _ssh_emsg=$(strip_nonprintable "$(tail -n 1 "$_chk_err" 2>/dev/null || true)")
+                rm -f "$_chk_out" "$_chk_err"
+                log "WARNING: SSH to U5G-Max failed even after key reinstall${_ssh_emsg:+ ($_ssh_emsg)}"
+                exit 0
+            fi
+        else
+            rm -f "$_chk_out" "$_chk_err"
+            log "WARNING: SSH to U5G-Max failed — device offline or unreachable"
+            exit 0
+        fi
+    fi
+else
+    _db_ip=$(db_get_u5g_ip 2>/dev/null) || _db_ip=""
+    if validate_ip "$_db_ip" && [ "$_db_ip" != "$U5G_IP" ]; then
+        log "INFO: IP changed ($U5G_IP -> $_db_ip) — switching to new IP"
+        if _update_known_hosts "$U5G_IP" "$_db_ip"; then
+            U5G_IP="$_db_ip"
+        else
+            log "WARNING: Could not scan host key for $_db_ip — continuing with $U5G_IP"
+        fi
+    fi
+fi
+rm -f "$_chk_out" "$_chk_err"
+
+# --- Read live ICCID from modem (survives SIM swaps) ---
+log "Reading ICCID from modem..."
+_UIWWAND_OUT=""; _UIWWAND_ERR=""
+_uiwwand_call '{"method":"get-sim-state"}' || true
+ICCID=$(printf '%s' "$_UIWWAND_OUT" | python3 -c "import json,sys; d=json.load(sys.stdin); print(d['result']['iccid'])" 2>/dev/null) || ICCID=""
+ICCID=$(strip_nonprintable "$ICCID")
+
+if [ -z "$ICCID" ]; then
+    if [ -f "$ICCID_CACHE_FILE" ]; then
+        ICCID=$(strip_nonprintable "$(cat "$ICCID_CACHE_FILE" 2>/dev/null || true)")
+    elif [ -n "${ICCID_CACHE:-}" ]; then
+        ICCID=$(strip_nonprintable "$ICCID_CACHE")
+    fi
+    [ -n "$ICCID" ] || die "Could not read ICCID from modem and no cache available"
+    log "WARNING: Using cached ICCID (modem may still be initializing)"
+fi
+
+validate_iccid "$ICCID" || die "Invalid ICCID: '$ICCID'"
+log "ICCID: $ICCID"
+
+_cached_iccid=""
+[ -f "$ICCID_CACHE_FILE" ] && _cached_iccid=$(strip_nonprintable "$(cat "$ICCID_CACHE_FILE" 2>/dev/null || true)")
+if [ "$_cached_iccid" != "$ICCID" ]; then
+    printf '%s\n' "$ICCID" | config_write_atomic "$ICCID_CACHE_FILE"
+fi
+
+# --- Fetch current band configuration ---
+log "Fetching current band config..."
+_uiwwand_call "$(printf '{"method":"get-radio-pref","params":{"iccid":"%s"}}' "$ICCID")" || \
+    die "get-radio-pref failed${_UIWWAND_ERR:+ ($_UIWWAND_ERR)}"
+CURRENT="$_UIWWAND_OUT"
+
+if [ -z "$CURRENT" ]; then
+    log "WARNING: uiwwand-ctl returned empty response — modem still initializing, will retry"
+    exit 0
+fi
+log "Current: $CURRENT"
+
+# --- WCDMA / 3G fallback detection & recovery ---
+_uiwwand_call '{"method":"get-radio-status"}' || true
+RAT_MODE=$(printf '%s' "$_UIWWAND_OUT" | python3 -c "import json,sys; d=json.load(sys.stdin); print(d.get('result',{}).get('rat-mode-active',''))" 2>/dev/null) || RAT_MODE=""
+RAT_MODE=$(strip_nonprintable "$RAT_MODE")
+
+if [ "$RAT_MODE" = "WCDMA" ]; then
+    log "WARNING: WCDMA detected — modem stuck on 3G, forcing reregistration to 4G/5G"
+    _uiwwand_call "$(printf '{"method":"set-radio-pref","params":{"iccid":"%s","mode":"5gnr,lte"}}' "$ICCID")" || true
+    if printf '%s' "$_UIWWAND_OUT" | grep -q '"result":{}'; then
+        log "SUCCESS: RAT mode reconfiguration triggered"
+    else
+        log "WARNING: Unexpected RAT recovery response: $_UIWWAND_OUT"
+    fi
+    log "Waiting 60s for modem to reregister..."
+    sleep 60
+
+    _uiwwand_call '{"method":"get-radio-status"}' || true
+    RAT_MODE=$(printf '%s' "$_UIWWAND_OUT" | python3 -c "import json,sys; d=json.load(sys.stdin); print(d.get('result',{}).get('rat-mode-active',''))" 2>/dev/null) || RAT_MODE=""
+    RAT_MODE=$(strip_nonprintable "$RAT_MODE")
+    if [ "$RAT_MODE" = "WCDMA" ]; then
+        log "WCDMA persists after reregistration — skipping band fix this run"
+        exit 0
+    fi
+
+    _uiwwand_call "$(printf '{"method":"get-radio-pref","params":{"iccid":"%s"}}' "$ICCID")" || \
+        die "get-radio-pref failed after WCDMA recovery"
+    CURRENT="$_UIWWAND_OUT"
+    if [ -z "$CURRENT" ]; then
+        log "WARNING: uiwwand-ctl returned empty after WCDMA recovery — will retry"
+        exit 0
+    fi
+    log "Current: $CURRENT"
+fi
+
+# --- Compliance check ---
+MISMATCHES=$(check_compliance "$CURRENT") || die "Could not parse get-radio-pref JSON response"
+if [ -z "$MISMATCHES" ]; then
+    log "OK: Band configuration matches ${PROFILE_NAME} — nothing to do"
+    exit 0
+fi
+
+log "Non-compliant configuration detected:"
+while IFS= read -r line; do
+    log "$line"
+done <<< "$MISMATCHES"
+
+# --- Apply band fix ---
+log "Applying ${PROFILE_NAME} band configuration (LTE=$LTE_REQUIRED, SA=$NR5G_SA_REQUIRED, NSA=$NR5G_NSA_REQUIRED)..."
+PAYLOAD=$(printf \
+    '{"method":"set-radio-pref","params":{"iccid":"%s","mode":"5gnr,lte","lte_band":"%s","nr5g_sa_band":"%s","nr5g_nsa_band":"%s"}}' \
+    "$ICCID" "$LTE_REQUIRED" "$NR5G_SA_REQUIRED" "$NR5G_NSA_REQUIRED")
+
+_uiwwand_call "$PAYLOAD" || die "set-radio-pref command failed${_UIWWAND_ERR:+ ($_UIWWAND_ERR)}"
+if printf '%s' "$_UIWWAND_OUT" | grep -q '"result":{}'; then
+    log "SUCCESS: Band configuration applied"
+else
+    die "Unexpected response from set-radio-pref: $_UIWWAND_OUT"
+fi
+
+# --- Verify ---
+log "Verifying..."
+_uiwwand_call "$(printf '{"method":"get-radio-pref","params":{"iccid":"%s"}}' "$ICCID")" || \
+    die "verify get-radio-pref failed"
+REMAINING=$(check_compliance "$_UIWWAND_OUT") || die "Could not parse verify JSON response"
+if [ -n "$REMAINING" ]; then
+    die "Fix applied but config still non-compliant: $REMAINING"
+fi
+
+log "VERIFIED: ${PROFILE_NAME}-compliant band configuration confirmed"
+log "Done."
