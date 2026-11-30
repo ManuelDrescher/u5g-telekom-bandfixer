@@ -1,4 +1,4 @@
-<img width="746" height="179" alt="image" src="https://github.com/user-attachments/assets/ebdd70a5-4e77-4225-bac5-475b78956f89" />
+<p align="center"><img width="746" height="179" alt="image" src="https://github.com/user-attachments/assets/ebdd70a5-4e77-4225-bac5-475b78956f89" /></p>
 
 # u5gmax-telekom-bandfixer
 
@@ -97,8 +97,6 @@ curl -fsSL https://raw.githubusercontent.com/ManuelDrescher/u5g-telekom-bandfixe
 ```
 > [!NOTE]
 > When running the script, the `Checking UniFi database...` step may take a moment. Please be patient and wait for it to finish.
-
-**
 
 All interactive prompts read directly from `/dev/tty`, so profile selection works cleanly even when piped through `bash`.
 
