@@ -34,7 +34,8 @@ Two Telekom-specific profiles are built in, and you can switch between them at a
 Both profiles also lock the modem's radio mode to **`5gnr,lte`**, disabling 3G/WCDMA fallback at the radio-preference level.
 
 **Which profile should I choose?**
-Start with **Telekom DE (Recommended)**. If you notice your modem dropping onto a congested LTE `B20` (800 MHz) or `B8` (900 MHz) cell instead of aggregating `B3`/`B1`/`B7`/`B32` with `n1`/`n78`, switch to **Telekom DE (Mid/High-Only)** using `u5gmax-telekom-bandfixer profile`.
+* Start with **Telekom DE (Recommended)**
+* If you notice your modem dropping onto a congested LTE `B20` (800 MHz) or `B8` (900 MHz) cell instead of aggregating `B3`/`B1`/`B7`/`B32` with `n1`/`n78` → switch to **Telekom DE (Mid/High-Only)** using `u5gmax-telekom-bandfixer profile`.
 
 ---
 
