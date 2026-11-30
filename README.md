@@ -1,3 +1,5 @@
+<img width="746" height="179" alt="image" src="https://github.com/user-attachments/assets/ebdd70a5-4e77-4225-bac5-475b78956f89" />
+
 # u5gmax-telekom-bandfixer
 
 Persistent LTE/5G band enforcement for the **UniFi U5G-Max** modem on **Deutsche Telekom (Germany)**, managed automatically from your **UniFi Cloud Gateway** (UCG Fiber, UDM Pro, UDM SE).
@@ -93,6 +95,7 @@ SSH into your UniFi Cloud Gateway as `root` and run:
 ```bash
 curl -fsSL https://raw.githubusercontent.com/ManuelDrescher/u5g-telekom-bandfixer/main/install.sh | bash
 ```
+**
 
 All interactive prompts read directly from `/dev/tty`, so profile selection works cleanly even when piped through `bash`.
 
