@@ -80,7 +80,8 @@ UniFi U5G-Max (any adopted UMBBE* hardware revision)
 
 - **UniFi Cloud Gateway** (UCG Fiber, UDM Pro, UDM SE, etc.) with root SSH access
 - **UniFi U5G-Max** (any `UMBBE*` model) adopted in UniFi Network
-- **Device SSH enabled** in UniFi Network (**Settings → System → Advanced → Device Authentication**)
+- **!!! Device SSH enabled !!! **
+  * UniFi Network (**Settings → Updates → Application "Network → Device Updates → Device SSH Authentication**)
 - `python3` and `curl` available on the Cloud Gateway (preinstalled on UniFi OS)
 - `sshpass` (installed automatically via `apt-get` during setup if not already present)
 
