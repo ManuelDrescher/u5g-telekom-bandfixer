@@ -113,7 +113,7 @@ main() {
     local SSH_ENABLED SSH_USER SSH_PASS
     SSH_ENABLED=$(db_get_ssh_enabled 2>/dev/null) || SSH_ENABLED=""
     if [ "$SSH_ENABLED" = "false" ]; then
-        warn "x_ssh_enabled is 'false' in UniFi — enable Device SSH under Settings -> System -> Advanced if login fails."
+        warn "x_ssh_enabled is 'false' in UniFi — enable Device SSH under Settings -> Updates -> Application \"Network\" -> Device Updates -> Device SSH Authentication if login fails."
     fi
 
     SSH_USER=$(db_get_ssh_user 2>/dev/null) || SSH_USER=""
