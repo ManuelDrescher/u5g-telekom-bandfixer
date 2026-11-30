@@ -97,7 +97,7 @@ UniFi U5G-Max (any adopted UMBBE* hardware revision)
 SSH into your UniFi Cloud Gateway as `root` and run:
 
 > [!NOTE]
-> *When running the script, the `Checking UniFi database...` or other database operation steps may take a moment*
+> *When running the script, the `Checking UniFi database...` or other database operation steps may take a moment.*
 > ***Please be patient and wait for every step to finish....BE PATIENT!***
 
 ```bash
