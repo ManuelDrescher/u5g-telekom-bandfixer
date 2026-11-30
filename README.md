@@ -93,8 +93,8 @@ UniFi U5G-Max (any adopted UMBBE* hardware revision)
 
 SSH into your UniFi Cloud Gateway as `root` and run:
 
-> [!NOTE]
-> When running the script, the `Checking UniFi database...` step may take a moment. Please be patient and wait for it to finish.
+> *[!NOTE]*
+> *When running the script, the `Checking UniFi database...` step may take a moment. Please be patient and wait for it to finish.*
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/ManuelDrescher/u5g-telekom-bandfixer/main/install.sh | bash
