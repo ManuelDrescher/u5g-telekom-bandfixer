@@ -185,7 +185,9 @@ Or run the uninstaller directly:
 bash /data/u5gmax-telekom-bandfixer/uninstall.sh
 ```
 
-This removes the SSH key from the U5G-Max (best-effort), deletes both cron files (`/etc/cron.d/u5gmax-telekom-bandfixer` and `/etc/cron.d/u5gmax-telekom-bandfixer-reboot`), removes `/usr/local/sbin/u5gmax-telekom-bandfixer`, and deletes `/data/u5gmax-telekom-bandfixer/`. Active modem band settings remain in effect until the next modem reboot.
+This removes the SSH key from the U5G-Max (best-effort), deletes both cron files (`/etc/cron.d/u5gmax-telekom-bandfixer` and `/etc/cron.d/u5gmax-telekom-bandfixer-reboot`), removes `/usr/local/sbin/u5gmax-telekom-bandfixer`, and deletes `/data/u5gmax-telekom-bandfixer/`.
+> [!CAUTION]
+> Active modem band settings remain in effect until the next modem reboot.
 
 ---
 
