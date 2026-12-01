@@ -1,3 +1,7 @@
+***2026-11-30** - First release*
+---
+
+
 # u5gmax-telekom-bandfixer
 
 Persistent LTE/5G band enforcement for the **UniFi U5G-Max** modem on **Deutsche Telekom (Germany)**, managed automatically from your **UniFi Cloud Gateway** (UCG Fiber, UDM Pro, UDM SE).
