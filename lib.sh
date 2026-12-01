@@ -1,7 +1,7 @@
 #!/bin/bash
 # lib.sh — Shared helpers for u5gmax-telekom-bandfixer (PostgreSQL & MongoDB)
 
-VERSION="2.4.0"
+VERSION="1.0.0"
 APP_NAME="u5gmax-telekom-bandfixer"
 REPO_OWNER="ManuelDrescher"
 REPO_NAME="u5g-telekom-bandfixer"
