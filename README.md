@@ -12,7 +12,7 @@ Works natively with both newer UniFi Network versions (PostgreSQL) and older ver
 
 ## Why This Exists
 
-On Deutsche Telekom's 5G network, the 700 MHz band (**n28**, 2×10 MHz) penetrates walls much better than higher-capacity mid-band frequencies. As a result, the UniFi U5G-Max frequently locks onto **n28** for signal strength and stays stuck there — even when faster **n78** (3.6 GHz) or **n1** (2100 MHz) and LTE carrier aggregation (**B1/B3/B7/B32**) are available, resulting in significantly lower throughput.
+On Deutsche Telekom's 5G network, the 700 MHz band (**n28**, 2×10 MHz) penetrates walls much better than higher-capacity mid-band frequencies. As a result, the UniFi U5G-Max frequently locks onto **n28** for signal strength and stays stuck there, even when faster **n78** (3.6 GHz) or **n1** (2100 MHz) or LTE carrier aggregation (**B1/B3/B7/B32**) are available, resulting in significantly lower throughput.
 
 Enforcing band preferences manually on the U5G-Max is not enough because:
 
