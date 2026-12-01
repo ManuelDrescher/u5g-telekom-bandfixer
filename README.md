@@ -1,6 +1,6 @@
 ***2026-11-30** - First release*
 ---
-
+---
 
 # u5gmax-telekom-bandfixer
 
