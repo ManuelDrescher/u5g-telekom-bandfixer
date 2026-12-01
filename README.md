@@ -36,7 +36,7 @@ Four Telekom-specific presets and an interactive custom band builder are built i
 | **2** | Telekom DE (Mid/High-Only) | `1,3,7,32` | `1,78` | `1,78` | Strong mid-band locations where the modem otherwise stays anchored on low-band `B20` or `B8`. |
 | **3** | Telekom DE (4CA LTE Focus) | `1,3,7,8,20,32` | `none` | `none` | Prioritizes 4CA LTE while blocking 5G via dummy entries |
 | **4** | Telekom DE (All Bands + 3G Lock) | `1,3,7,8,20,32` | `1,28,78` | `1,28,78` | Default behavior **(as without the script)**, but 3G fallback is blocked. |
-| **5** | Custom (Interactive Band Builder) | *User-selected* | *User-selected* | *User-selected* | Custom selection of LTE and 5G bands (including 4G-only) via the interactive menu. |
+| **5** | Custom (Interactive Band Builder) | *User-selected* | *User-selected* | *User-selected* | Custom selection of LTE and 5G bands via the interactive menu. |
 
 ---
 
