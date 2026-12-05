@@ -79,6 +79,17 @@ ensure_tmp_dir() {
     chmod 700 "$TMP_DIR"
 }
 
+write_main_cron() {
+    cat > "$CRON_FILE" << EOF
+# ${APP_NAME}: Telekom DE band enforcement for UniFi U5G-Max (${PROFILE_NAME:-Telekom DE})
+SHELL=/bin/bash
+PATH=/usr/local/sbin:/usr/local/bin:/sbin:/bin:/usr/sbin:/usr/bin
+@reboot root ${DATA_DIR}/on-boot.sh >> ${LOG_FILE} 2>&1
+*/5 * * * * root ${DATA_DIR}/band-fix.sh >> ${LOG_FILE} 2>&1
+EOF
+    chmod 644 "$CRON_FILE"
+}
+
 # --- Verified script download (HTTP fail check + bash syntax check + atomic replace) ---
 download_verified_script() {
     local _url="$1" _dest="$2" _mode="${3:-755}" _tmp

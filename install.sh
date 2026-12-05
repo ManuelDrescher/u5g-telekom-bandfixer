@@ -247,15 +247,8 @@ main() {
 
     # --- Install cron job ---
     msg "Installing cron job..."
-    cat > "$CRON_FILE" << EOF
-# ${APP_NAME}: Telekom DE band enforcement for UniFi U5G-Max (${PROFILE_NAME})
-SHELL=/bin/bash
-PATH=/usr/local/sbin:/usr/local/bin:/sbin:/bin:/usr/sbin:/usr/bin
-@reboot root ${DATA_DIR}/on-boot.sh >> ${LOG_FILE} 2>&1
-5 * * * * root ${DATA_DIR}/band-fix.sh >> ${LOG_FILE} 2>&1
-EOF
-    chmod 644 "$CRON_FILE"
-    ok "Cron job installed: $CRON_FILE (on-boot + hourly at :05)"
+    write_main_cron
+    ok "Cron job installed: $CRON_FILE (on-boot + every 5 min)"
 
     # --- Apply initial band fix ---
     msg ""

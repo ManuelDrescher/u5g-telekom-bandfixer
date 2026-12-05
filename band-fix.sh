@@ -19,6 +19,15 @@ log() {
     [ -t 1 ] && printf '%s\n' "$line" || true
 }
 
+# Print routine step progress to interactive terminals without spamming band-fix.log every 5 min
+log_step() {
+    if [ -t 1 ]; then
+        local msg
+        msg=$(strip_nonprintable "$*")
+        printf '[%s] %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$msg"
+    fi
+}
+
 die() {
     log "ERROR: $*"
     exit 1
@@ -225,6 +234,12 @@ validate_ssh_user "$SSH_USER" || die "Invalid SSH_USER in config"
 resolve_band_profile
 ensure_db_backend 2>/dev/null || true
 
+# Migrate legacy hourly (:05) cron schedule to every 5 minutes after in-place script updates
+if [ -f "$CRON_FILE" ] && grep -qE "^5 \* \* \* \* root ${DATA_DIR}/band-fix\.sh" "$CRON_FILE" 2>/dev/null; then
+    write_main_cron
+    log "INFO: Migrated cron schedule from hourly (:05) to every 5 minutes (*/5)"
+fi
+
 # --- Resolve current U5G-Max IP (cache-first) ---
 LAST_IP=""
 [ -f "$LAST_IP_FILE" ] && LAST_IP=$(strip_nonprintable "$(cat "$LAST_IP_FILE" 2>/dev/null || true)")
@@ -232,7 +247,7 @@ LAST_IP=""
 U5G_IP=""
 if validate_ip "$LAST_IP"; then
     U5G_IP="$LAST_IP"
-    log "U5G-Max IP (cached): $U5G_IP"
+    log_step "U5G-Max IP (cached): $U5G_IP"
 else
     log "No cached IP — querying UniFi DB..."
     U5G_IP=$(db_get_u5g_ip 2>/dev/null) || U5G_IP=""
@@ -244,7 +259,7 @@ fi
 SSH_OPTS=(-i "$SSH_KEY" -o BatchMode=yes -o ConnectTimeout=10 -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$KNOWN_HOSTS")
 
 # --- Verify SSH connectivity & self-heal if needed ---
-log "Checking SSH connectivity..."
+log_step "Checking SSH connectivity..."
 _chk_out=$(mktemp "$TMP_DIR/.chk-out-XXXXXX")
 _chk_err=$(mktemp "$TMP_DIR/.chk-err-XXXXXX")
 
@@ -311,7 +326,7 @@ fi
 rm -f "$_chk_out" "$_chk_err"
 
 # --- Read live ICCID from modem (survives SIM swaps) ---
-log "Reading ICCID from modem..."
+log_step "Reading ICCID from modem..."
 _UIWWAND_OUT=""; _UIWWAND_ERR=""
 _uiwwand_call '{"method":"get-sim-state"}' || true
 ICCID=$(printf '%s' "$_UIWWAND_OUT" | python3 -c "import json,sys; d=json.load(sys.stdin); print(d['result']['iccid'])" 2>/dev/null) || ICCID=""
@@ -328,7 +343,7 @@ if [ -z "$ICCID" ]; then
 fi
 
 validate_iccid "$ICCID" || die "Invalid ICCID: '$ICCID'"
-log "ICCID: $ICCID"
+log_step "ICCID: $ICCID"
 
 _cached_iccid=""
 [ -f "$ICCID_CACHE_FILE" ] && _cached_iccid=$(strip_nonprintable "$(cat "$ICCID_CACHE_FILE" 2>/dev/null || true)")
@@ -337,7 +352,7 @@ if [ "$_cached_iccid" != "$ICCID" ]; then
 fi
 
 # --- Fetch current band configuration ---
-log "Fetching current band config..."
+log_step "Fetching current band config..."
 _uiwwand_call "$(printf '{"method":"get-radio-pref","params":{"iccid":"%s"}}' "$ICCID")" || \
     die "get-radio-pref failed${_UIWWAND_ERR:+ ($_UIWWAND_ERR)}"
 CURRENT="$_UIWWAND_OUT"
@@ -346,7 +361,7 @@ if [ -z "$CURRENT" ]; then
     log "WARNING: uiwwand-ctl returned empty response — modem still initializing, will retry"
     exit "$EXIT_RETRY"
 fi
-log "Current: $CURRENT"
+log_step "Current: $CURRENT"
 
 # --- WCDMA / 3G fallback detection & recovery ---
 _uiwwand_call '{"method":"get-radio-status"}' || true
@@ -392,11 +407,12 @@ fi
 # --- Compliance check ---
 MISMATCHES=$(check_compliance "$CURRENT") || die "Could not parse get-radio-pref JSON response"
 if [ -z "$MISMATCHES" ]; then
-    log "OK: Band configuration matches ${PROFILE_NAME} — nothing to do"
+    log "OK: Band configuration matches ${PROFILE_NAME} — nothing to do ($U5G_IP)"
     exit 0
 fi
 
-log "Non-compliant configuration detected:"
+log "Non-compliant configuration detected ($U5G_IP, ICCID $ICCID):"
+log "Current: $CURRENT"
 while IFS= read -r line; do
     log "$line"
 done <<< "$MISMATCHES"

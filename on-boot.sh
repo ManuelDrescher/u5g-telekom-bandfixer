@@ -25,18 +25,14 @@ if [ -f "$CONFIG" ]; then
     resolve_band_profile 2>/dev/null || true
 fi
 
-# Restore main cron job if wiped by a UniFi OS firmware update
+# Restore main cron job if wiped by a UniFi OS firmware update (or migrate legacy hourly schedule)
 if [ ! -f "$CRON_FILE" ]; then
     log "Cron job missing — restoring..."
-    cat > "$CRON_FILE" << EOF
-# ${APP_NAME}: Telekom DE band enforcement for UniFi U5G-Max (${PROFILE_NAME:-Telekom DE})
-SHELL=/bin/bash
-PATH=/usr/local/sbin:/usr/local/bin:/sbin:/bin:/usr/sbin:/usr/bin
-@reboot root ${DATA_DIR}/on-boot.sh >> ${LOG_FILE} 2>&1
-5 * * * * root ${DATA_DIR}/band-fix.sh >> ${LOG_FILE} 2>&1
-EOF
-    chmod 644 "$CRON_FILE"
+    write_main_cron
     log "Cron job restored"
+elif grep -qE "^5 \* \* \* \* root ${DATA_DIR}/band-fix\.sh" "$CRON_FILE" 2>/dev/null; then
+    write_main_cron
+    log "Cron job migrated from hourly (:05) to every 5 min (*/5)"
 fi
 
 # Restore recurring reboot cron job (daily / weekly) if wiped by a firmware update
@@ -118,4 +114,4 @@ while [ "$SECONDS" -lt "$_max_wait" ]; do
     fi
 done
 
-log "U5G-Max did not become ready within 10 minutes — band-fix will run via hourly cron"
+log "U5G-Max did not become ready within 10 minutes — band-fix will run via 5-min cron"

@@ -98,7 +98,7 @@ while [ "$SECONDS" -lt "$_max_poll" ]; do
 done
 
 if [ "$_online" -eq 0 ]; then
-    log "WARNING: U5G-Max did not respond within 15 min — hourly cron will take over"
+    log "WARNING: U5G-Max did not respond within 15 min — 5-min cron will take over"
     exit 0
 fi
 
@@ -122,4 +122,4 @@ while [ "$_attempt" -le "$_max_attempts" ]; do
     fi
     _attempt=$((_attempt + 1))
 done
-log "WARNING: Post-reboot band-fix did not complete after $_max_attempts attempts — hourly cron will retry"
+log "WARNING: Post-reboot band-fix did not complete after $_max_attempts attempts — 5-min cron will retry"

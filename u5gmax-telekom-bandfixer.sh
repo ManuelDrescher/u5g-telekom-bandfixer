@@ -75,9 +75,16 @@ get_last_result() {
 
 cron_status() {
     if [ -f "$CRON_FILE" ]; then
-        local min
-        min=$(grep -E "^[0-9]+ \* \* \* \* root ${DATA_DIR}/band-fix" "$CRON_FILE" | awk '{print $1}' | head -1 || true)
-        printf 'active (hourly at :%02d)' "${min:-0}"
+        local _sched
+        _sched=$(grep -E "root ${DATA_DIR}/band-fix\.sh" "$CRON_FILE" | awk '{print $1}' | head -1 || true)
+        case "$_sched" in
+            '*/'[0-9]*)
+                printf 'active (every %s min)' "${_sched#*/}" ;;
+            [0-9]|[0-9][0-9])
+                printf 'active (hourly at :%02d)' "$((10#$_sched))" ;;
+            *)
+                echo "active" ;;
+        esac
     else
         echo "NOT INSTALLED"
     fi
@@ -638,8 +645,12 @@ action_update() {
     if [ "$_fail" -eq 0 ]; then
         cp "${DATA_DIR}/u5gmax-telekom-bandfixer.sh" "$CLI_DEST"
         chmod 755 "$CLI_DEST"
-        printf "  ${G}✓${NC} %s\n\n" "$CLI_DEST"
-        printf "${G}✓ All %d scripts updated successfully.${NC}\n" "$_ok"
+        printf "  ${G}✓${NC} %s\n" "$CLI_DEST"
+        if [ -f "$CRON_FILE" ] && grep -qE "^5 \* \* \* \* root ${DATA_DIR}/band-fix\.sh" "$CRON_FILE" 2>/dev/null; then
+            write_main_cron
+            printf "  ${G}✓${NC} %s (migrated to every 5 min)\n" "$CRON_FILE"
+        fi
+        printf "\n${G}✓ All %d scripts updated successfully.${NC}\n" "$_ok"
         exit 0
     else
         printf "\n${Y}⚠ %d updated, %d failed — existing files were kept intact.${NC}\n" "$_ok" "$_fail"
