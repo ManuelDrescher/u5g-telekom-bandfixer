@@ -21,6 +21,7 @@ ensure_tmp_dir
 source "$CONFIG"
 : "${SSH_USER:?CONFIG missing SSH_USER}"
 : "${REBOOT_SCHEDULE:?CONFIG missing REBOOT_SCHEDULE}"
+ensure_db_backend 2>/dev/null || true
 
 # Remove one-time schedule safely while keeping config mode 600
 if [ "$REBOOT_SCHEDULE" = "once" ]; then
@@ -57,35 +58,43 @@ else
 fi
 rm -f "$_rout" "$_rerr"
 
-# Minimum boot duration for U5G-Max (~5 minutes)
-log "Waiting 300s for modem reboot cycle..."
-sleep 300
+# Wait for modem to drop SSH and begin rebooting (avoid false positive before shutdown)
+log "Waiting 60s for modem reboot cycle to start..."
+sleep 60
 
 # After a reboot, modem tmpfs wipes host keys and authorized_keys.
-# Poll using DB IP + ssh-keyscan (TCP port 22 readiness) instead of key auth.
-log "Polling for U5G-Max SSH daemon (max 10 min)..."
-_elapsed=0
+# Poll using TCP port 22 readiness (ssh-keyscan) and periodic DB IP refresh.
+log "Polling for U5G-Max SSH daemon (max 14 min)..."
+SECONDS=0
+_max_poll=840
 _online=0
 _poll_ip="$U5G_IP"
+_last_db_check=0
+_last_log=-30
 
-while [ "$_elapsed" -lt 600 ]; do
-    _db_ip=$(db_get_u5g_ip 2>/dev/null) || _db_ip=""
-    if validate_ip "$_db_ip"; then
-        _poll_ip="$_db_ip"
+while [ "$SECONDS" -lt "$_max_poll" ]; do
+    if [ $((SECONDS - _last_db_check)) -ge 30 ]; then
+        _db_ip=$(db_get_u5g_ip 2>/dev/null) || _db_ip=""
+        if validate_ip "$_db_ip"; then
+            _poll_ip="$_db_ip"
+        fi
+        _last_db_check=$SECONDS
     fi
 
     _ks=$(mktemp "$TMP_DIR/.reboot-ks-XXXXXX")
     if _keyscan_bg "$_poll_ip" "$_ks"; then
         rm -f "$_ks"
         _online=1
-        log "U5G-Max SSH daemon reachable at $_poll_ip after $((300 + _elapsed))s"
+        log "U5G-Max SSH daemon reachable at $_poll_ip after $((60 + SECONDS))s"
         break
     fi
     rm -f "$_ks"
 
-    log "Modem not reachable yet at $_poll_ip — retrying in 20s (${_elapsed}s into poll)..."
-    sleep 20
-    _elapsed=$((_elapsed + 20))
+    if [ $((SECONDS - _last_log)) -ge 30 ]; then
+        log "Modem not reachable yet at $_poll_ip — retrying (${SECONDS}s into poll)..."
+        _last_log=$SECONDS
+    fi
+    sleep 10
 done
 
 if [ "$_online" -eq 0 ]; then
@@ -93,15 +102,24 @@ if [ "$_online" -eq 0 ]; then
     exit 0
 fi
 
-# Give uiwwand a moment to finish initializing, then invoke band-fix.sh (handles key reinstall + band fix)
-log "Waiting 15s for uiwwand initialization, then running band-fix.sh..."
-sleep 15
+# Give uiwwand a moment to initialize, then invoke band-fix.sh with retries for transient boot states
+log "Waiting 10s for uiwwand initialization, then running band-fix.sh..."
+sleep 10
 [ -f "$BAND_FIX" ] || { log "ERROR: band-fix.sh not found at $BAND_FIX"; exit 1; }
 
-if bash "$BAND_FIX" >> "$LOG_FILE" 2>&1; then
-    log "Post-reboot band-fix complete"
-else
-    log "First post-reboot band-fix attempt returned error — retrying in 45s..."
-    sleep 45
-    bash "$BAND_FIX" >> "$LOG_FILE" 2>&1 || log "WARNING: Second post-reboot band-fix attempt failed — hourly cron will retry"
-fi
+_attempt=1
+_max_attempts=6
+while [ "$_attempt" -le "$_max_attempts" ]; do
+    _bf_rc=0
+    bash "$BAND_FIX" >> "$LOG_FILE" 2>&1 || _bf_rc=$?
+    if [ "$_bf_rc" -eq 0 ]; then
+        log "Post-reboot band-fix complete (attempt $_attempt/$_max_attempts)"
+        exit 0
+    fi
+    if [ "$_attempt" -lt "$_max_attempts" ]; then
+        log "Post-reboot band-fix not ready (exit $_bf_rc, attempt $_attempt/$_max_attempts) — retrying in 15s..."
+        sleep 15
+    fi
+    _attempt=$((_attempt + 1))
+done
+log "WARNING: Post-reboot band-fix did not complete after $_max_attempts attempts — hourly cron will retry"

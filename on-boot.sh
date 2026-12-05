@@ -73,22 +73,49 @@ if [ ! -f "$CLI_DEST" ]; then
     fi
 fi
 
-# Poll UniFi DB until U5G-Max appears (max 10 minutes)
-log "Waiting for U5G-Max (UMBBE*) in UniFi DB..."
-i=1
-while [ "$i" -le 20 ]; do
-    _DETECTED_DB=""
-    IP=$(db_get_u5g_ip 2>/dev/null) || IP=""
-    if validate_ip "$IP"; then
-        log "U5G-Max online at $IP ($(db_backend_label)) — running band-fix..."
-        "$SCRIPT_DEST" >> "$LOG_FILE" 2>&1 && \
-            log "Boot fix applied successfully" || \
-            log "band-fix exited with error (will retry via hourly cron)"
-        exit 0
+# Poll until U5G-Max is reachable and band-fix succeeds (max 10 minutes)
+log "Waiting for U5G-Max (UMBBE*) to become reachable..."
+SECONDS=0
+_max_wait=600
+_last_log=-30
+
+while [ "$SECONDS" -lt "$_max_wait" ]; do
+    IP=""
+    if ensure_db_backend 2>/dev/null; then
+        IP=$(db_get_u5g_ip 2>/dev/null) || IP=""
     fi
-    log "Not ready yet (attempt $i/20) — waiting 30s..."
-    sleep 30
-    i=$((i + 1))
+    if ! validate_ip "$IP" && [ -f "$LAST_IP_FILE" ]; then
+        IP=$(strip_nonprintable "$(cat "$LAST_IP_FILE" 2>/dev/null || true)")
+    fi
+
+    if validate_ip "$IP"; then
+        _ks=$(mktemp "$TMP_DIR/.boot-ks-XXXXXX")
+        if _keyscan_bg "$IP" "$_ks"; then
+            rm -f "$_ks"
+            log "U5G-Max reachable at $IP ($(db_backend_label)) after ${SECONDS}s — running band-fix..."
+            _bf_rc=0
+            "$SCRIPT_DEST" >> "$LOG_FILE" 2>&1 || _bf_rc=$?
+            if [ "$_bf_rc" -eq 0 ]; then
+                log "Boot fix applied successfully (total ${SECONDS}s)"
+                exit 0
+            fi
+            log "band-fix not ready yet (exit $_bf_rc, ${SECONDS}s elapsed) — retrying in 15s..."
+            sleep 15
+            continue
+        fi
+        rm -f "$_ks"
+        if [ $((SECONDS - _last_log)) -ge 30 ]; then
+            log "U5G-Max ($IP) SSH not reachable yet (${SECONDS}s/${_max_wait}s) — retrying in 10s..."
+            _last_log=$SECONDS
+        fi
+        sleep 10
+    else
+        if [ $((SECONDS - _last_log)) -ge 30 ]; then
+            log "UniFi DB / U5G-Max IP not ready yet (${SECONDS}s/${_max_wait}s) — retrying in 5s..."
+            _last_log=$SECONDS
+        fi
+        sleep 5
+    fi
 done
 
-log "U5G-Max did not appear within 10 minutes — band-fix will run via hourly cron"
+log "U5G-Max did not become ready within 10 minutes — band-fix will run via hourly cron"

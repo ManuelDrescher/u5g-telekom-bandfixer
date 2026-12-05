@@ -9,6 +9,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$SCRIPT_DIR/lib.sh"
 
 LOG_MAX_BYTES=524288  # 512 KB
+EXIT_RETRY=2          # Transient failure (modem offline / still initializing — callers should retry)
 
 log() {
     local msg line
@@ -187,12 +188,33 @@ except Exception as e:
 ensure_tmp_dir
 rotate_log
 
-LOCK_DIR="$DATA_DIR/.lock"
+LOCK_BASE="/run"
+[ -d "$LOCK_BASE" ] && [ -w "$LOCK_BASE" ] || LOCK_BASE="/tmp"
+LOCK_DIR="${LOCK_BASE}/${APP_NAME}.lock"
 if ! mkdir "$LOCK_DIR" 2>/dev/null; then
-    log "Another instance is running — exiting"
-    exit 0
+    _lock_pid=""
+    if [ -f "$LOCK_DIR/pid" ]; then
+        _lock_pid=$(cat "$LOCK_DIR/pid" 2>/dev/null || true)
+    fi
+    if [ -z "$_lock_pid" ]; then
+        sleep 1
+        if [ -f "$LOCK_DIR/pid" ]; then
+            _lock_pid=$(cat "$LOCK_DIR/pid" 2>/dev/null || true)
+        fi
+    fi
+    if [ -n "$_lock_pid" ] && kill -0 "$_lock_pid" 2>/dev/null; then
+        log "Another instance is running (pid $_lock_pid) — exiting"
+        exit 0
+    fi
+    log "Removing stale lock ($LOCK_DIR)"
+    rm -rf "$LOCK_DIR" 2>/dev/null || true
+    if ! mkdir "$LOCK_DIR" 2>/dev/null; then
+        log "Another instance is running — exiting"
+        exit 0
+    fi
 fi
-trap 'rmdir "$LOCK_DIR" 2>/dev/null || true' EXIT
+printf '%s\n' "$$" > "$LOCK_DIR/pid"
+trap 'rm -rf "$LOCK_DIR" 2>/dev/null || true' EXIT
 
 # --- Load configuration ---
 [ -f "$CONFIG" ] || die "Config not found: $CONFIG (run install.sh first)"
@@ -201,6 +223,7 @@ source "$CONFIG"
 : "${SSH_USER:?CONFIG missing SSH_USER}"
 validate_ssh_user "$SSH_USER" || die "Invalid SSH_USER in config"
 resolve_band_profile
+ensure_db_backend 2>/dev/null || true
 
 # --- Resolve current U5G-Max IP (cache-first) ---
 LAST_IP=""
@@ -228,18 +251,19 @@ _chk_err=$(mktemp "$TMP_DIR/.chk-err-XXXXXX")
 if ! printf '' | _ssh_bg "$_chk_out" "$_chk_err" "${SSH_OPTS[@]}" "${SSH_USER}@${U5G_IP}" "exit 0"; then
     _ssh_emsg=$(strip_nonprintable "$(tail -n 1 "$_chk_err" 2>/dev/null || true)")
     log "SSH failed at $U5G_IP${_ssh_emsg:+ ($_ssh_emsg)} — polling UniFi DB for updated IP..."
-    _fresh="" _poll=1
+    _fresh="" _poll=1 _ssh_target_changed=0
     while [ "$_poll" -le 5 ]; do
         _fresh=$(db_get_u5g_ip 2>/dev/null) || _fresh=""
         if validate_ip "$_fresh"; then
             break
         fi
-        log "UniFi DB IP query returned empty (attempt $_poll/5) — retrying in 15s..."
-        sleep 15
+        log "UniFi DB IP query returned empty (attempt $_poll/5) — retrying in 5s..."
+        sleep 5
         _poll=$((_poll + 1))
     done
 
     if validate_ip "$_fresh" && [ "$_fresh" != "$U5G_IP" ]; then
+        _ssh_target_changed=1
         if _update_known_hosts "$U5G_IP" "$_fresh"; then
             U5G_IP="$_fresh"
         else
@@ -248,20 +272,29 @@ if ! printf '' | _ssh_bg "$_chk_out" "$_chk_err" "${SSH_OPTS[@]}" "${SSH_USER}@$
         fi
     fi
 
+    _prev_user="$SSH_USER"
     _refresh_credentials
+    if [ "$SSH_USER" != "$_prev_user" ]; then
+        _ssh_target_changed=1
+    fi
 
-    if ! printf '' | _ssh_bg "$_chk_out" "$_chk_err" "${SSH_OPTS[@]}" "${SSH_USER}@${U5G_IP}" "exit 0"; then
+    _ssh_ready=0
+    if [ "$_ssh_target_changed" -eq 1 ]; then
+        printf '' | _ssh_bg "$_chk_out" "$_chk_err" "${SSH_OPTS[@]}" "${SSH_USER}@${U5G_IP}" "exit 0" && _ssh_ready=1 || true
+    fi
+
+    if [ "$_ssh_ready" -eq 0 ]; then
         if _reinstall_key "$U5G_IP"; then
             if ! printf '' | _ssh_bg "$_chk_out" "$_chk_err" "${SSH_OPTS[@]}" "${SSH_USER}@${U5G_IP}" "exit 0"; then
                 _ssh_emsg=$(strip_nonprintable "$(tail -n 1 "$_chk_err" 2>/dev/null || true)")
                 rm -f "$_chk_out" "$_chk_err"
                 log "WARNING: SSH to U5G-Max failed even after key reinstall${_ssh_emsg:+ ($_ssh_emsg)}"
-                exit 0
+                exit "$EXIT_RETRY"
             fi
         else
             rm -f "$_chk_out" "$_chk_err"
             log "WARNING: SSH to U5G-Max failed — device offline or unreachable"
-            exit 0
+            exit "$EXIT_RETRY"
         fi
     fi
 else
@@ -311,7 +344,7 @@ CURRENT="$_UIWWAND_OUT"
 
 if [ -z "$CURRENT" ]; then
     log "WARNING: uiwwand-ctl returned empty response — modem still initializing, will retry"
-    exit 0
+    exit "$EXIT_RETRY"
 fi
 log "Current: $CURRENT"
 
@@ -328,15 +361,22 @@ if [ "$RAT_MODE" = "WCDMA" ]; then
     else
         log "WARNING: Unexpected RAT recovery response: $_UIWWAND_OUT"
     fi
-    log "Waiting 60s for modem to reregister..."
-    sleep 60
-
-    _uiwwand_call '{"method":"get-radio-status"}' || true
-    RAT_MODE=$(printf '%s' "$_UIWWAND_OUT" | python3 -c "import json,sys; d=json.load(sys.stdin); print(d.get('result',{}).get('rat-mode-active',''))" 2>/dev/null) || RAT_MODE=""
-    RAT_MODE=$(strip_nonprintable "$RAT_MODE")
+    log "Waiting up to 60s for modem to reregister..."
+    _wwait=0
+    while [ "$_wwait" -lt 60 ]; do
+        sleep 10
+        _wwait=$((_wwait + 10))
+        _uiwwand_call '{"method":"get-radio-status"}' || true
+        RAT_MODE=$(printf '%s' "$_UIWWAND_OUT" | python3 -c "import json,sys; d=json.load(sys.stdin); print(d.get('result',{}).get('rat-mode-active',''))" 2>/dev/null) || RAT_MODE=""
+        RAT_MODE=$(strip_nonprintable "$RAT_MODE")
+        if [ -n "$RAT_MODE" ] && [ "$RAT_MODE" != "WCDMA" ]; then
+            log "Modem reregistered on $RAT_MODE after ${_wwait}s"
+            break
+        fi
+    done
     if [ "$RAT_MODE" = "WCDMA" ]; then
         log "WCDMA persists after reregistration — skipping band fix this run"
-        exit 0
+        exit "$EXIT_RETRY"
     fi
 
     _uiwwand_call "$(printf '{"method":"get-radio-pref","params":{"iccid":"%s"}}' "$ICCID")" || \
@@ -344,7 +384,7 @@ if [ "$RAT_MODE" = "WCDMA" ]; then
     CURRENT="$_UIWWAND_OUT"
     if [ -z "$CURRENT" ]; then
         log "WARNING: uiwwand-ctl returned empty after WCDMA recovery — will retry"
-        exit 0
+        exit "$EXIT_RETRY"
     fi
     log "Current: $CURRENT"
 fi

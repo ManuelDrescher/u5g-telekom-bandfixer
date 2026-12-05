@@ -139,23 +139,34 @@ config_del_prefix() {
     chmod 600 "$CONFIG"
 }
 
-# --- Cron-safe timeout wrapper (background process + explicit SIGKILL) ---
+# --- Cron-safe timeout wrapper (uses timeout if available, clean FD-safe fallback) ---
 _run_bg_timeout() {
     local _secs="$1" _out="$2" _err="$3"; shift 3
     local _rc=0
     : > "$_out"
     : > "$_err"
-    "$@" < /dev/null > "$_out" 2> "$_err" &
-    local _pid=$!
-    ( sleep "$_secs" && kill -9 "$_pid" 2>/dev/null ) &
-    local _kpid=$!
-    { wait "$_pid" 2>/dev/null; } || _rc=$?
-    kill "$_kpid" 2>/dev/null || true
-    wait "$_kpid" 2>/dev/null || true
+    if command -v timeout >/dev/null 2>&1; then
+        timeout -s KILL "$_secs" "$@" < /dev/null > "$_out" 2> "$_err" || _rc=$?
+    else
+        "$@" < /dev/null > "$_out" 2> "$_err" &
+        local _pid=$!
+        (
+            exec < /dev/null > /dev/null 2>&1
+            _spid=""
+            trap '[ -n "$_spid" ] && kill "$_spid" 2>/dev/null; exit 0' TERM INT
+            sleep "$_secs" &
+            _spid=$!
+            wait "$_spid" 2>/dev/null && kill -9 "$_pid" 2>/dev/null
+        ) &
+        local _kpid=$!
+        { wait "$_pid" 2>/dev/null; } || _rc=$?
+        kill "$_kpid" 2>/dev/null || true
+        wait "$_kpid" 2>/dev/null || true
+    fi
     return "$_rc"
 }
 
-# Run SSH with guaranteed 20s timeout; drains caller stdin before backgrounding.
+# Run SSH with guaranteed 20s timeout; drains caller stdin before executing.
 _ssh_bg() {
     local _out="$1" _err="$2"; shift 2
     ensure_tmp_dir
@@ -165,13 +176,24 @@ _ssh_bg() {
     cat > "$_in"
     : > "$_out"
     : > "$_err"
-    ssh "$@" < "$_in" > "$_out" 2> "$_err" &
-    local _pid=$!
-    ( sleep 20 && kill -9 "$_pid" 2>/dev/null ) &
-    local _kpid=$!
-    { wait "$_pid" 2>/dev/null; } || _rc=$?
-    kill "$_kpid" 2>/dev/null || true
-    wait "$_kpid" 2>/dev/null || true
+    if command -v timeout >/dev/null 2>&1; then
+        timeout -s KILL 20 ssh "$@" < "$_in" > "$_out" 2> "$_err" || _rc=$?
+    else
+        ssh "$@" < "$_in" > "$_out" 2> "$_err" &
+        local _pid=$!
+        (
+            exec < /dev/null > /dev/null 2>&1
+            _spid=""
+            trap '[ -n "$_spid" ] && kill "$_spid" 2>/dev/null; exit 0' TERM INT
+            sleep 20 &
+            _spid=$!
+            wait "$_spid" 2>/dev/null && kill -9 "$_pid" 2>/dev/null
+        ) &
+        local _kpid=$!
+        { wait "$_pid" 2>/dev/null; } || _rc=$?
+        kill "$_kpid" 2>/dev/null || true
+        wait "$_kpid" 2>/dev/null || true
+    fi
     rm -f "$_in"
     return "$_rc"
 }
@@ -213,17 +235,32 @@ modem_install_pubkey() {
         fi
     '
 
-    sshpass -f "$_pf" ssh \
-        -o StrictHostKeyChecking=yes \
-        -o "UserKnownHostsFile=$KNOWN_HOSTS" \
-        -o ConnectTimeout=10 \
-        "${_user}@${_ip}" "$_remote_cmd" < "${SSH_KEY}.pub" > "$_out" 2> "$_err" &
-    local _pid=$!
-    ( sleep 25 && kill -9 "$_pid" 2>/dev/null ) &
-    local _kpid=$!
-    { wait "$_pid" 2>/dev/null; } || _rc=$?
-    kill "$_kpid" 2>/dev/null || true
-    wait "$_kpid" 2>/dev/null || true
+    if command -v timeout >/dev/null 2>&1; then
+        timeout -s KILL 25 sshpass -f "$_pf" ssh \
+            -o StrictHostKeyChecking=yes \
+            -o "UserKnownHostsFile=$KNOWN_HOSTS" \
+            -o ConnectTimeout=10 \
+            "${_user}@${_ip}" "$_remote_cmd" < "${SSH_KEY}.pub" > "$_out" 2> "$_err" || _rc=$?
+    else
+        sshpass -f "$_pf" ssh \
+            -o StrictHostKeyChecking=yes \
+            -o "UserKnownHostsFile=$KNOWN_HOSTS" \
+            -o ConnectTimeout=10 \
+            "${_user}@${_ip}" "$_remote_cmd" < "${SSH_KEY}.pub" > "$_out" 2> "$_err" &
+        local _pid=$!
+        (
+            exec < /dev/null > /dev/null 2>&1
+            _spid=""
+            trap '[ -n "$_spid" ] && kill "$_spid" 2>/dev/null; exit 0' TERM INT
+            sleep 25 &
+            _spid=$!
+            wait "$_spid" 2>/dev/null && kill -9 "$_pid" 2>/dev/null
+        ) &
+        local _kpid=$!
+        { wait "$_pid" 2>/dev/null; } || _rc=$?
+        kill "$_kpid" 2>/dev/null || true
+        wait "$_kpid" 2>/dev/null || true
+    fi
 
     if [ -n "$_err_var" ]; then
         local _emsg=""
@@ -274,13 +311,12 @@ _mongo_exec() {
 }
 
 _DETECTED_DB=""
-detect_db_backend() {
+ensure_db_backend() {
     if [ "$DB_MODE" = "postgres" ] || [ "$DB_MODE" = "mongo" ]; then
-        printf '%s' "$DB_MODE"
+        _DETECTED_DB="$DB_MODE"
         return 0
     fi
     if [ -n "$_DETECTED_DB" ]; then
-        printf '%s' "$_DETECTED_DB"
         return 0
     fi
     if command -v psql >/dev/null 2>&1; then
@@ -288,7 +324,6 @@ detect_db_backend() {
         _probe=$(_psql_exec "SELECT 1;" 2>/dev/null) || true
         if [ "$_probe" = "1" ]; then
             _DETECTED_DB="postgres"
-            printf 'postgres'
             return 0
         fi
     fi
@@ -297,17 +332,26 @@ detect_db_backend() {
         _mprobe=$(_mongo_exec 'print(1)' 2>/dev/null) || true
         if [ "$_mprobe" = "1" ]; then
             _DETECTED_DB="mongo"
-            printf 'mongo'
             return 0
         fi
+    fi
+    return 1
+}
+
+detect_db_backend() {
+    if ensure_db_backend; then
+        printf '%s' "$_DETECTED_DB"
+        return 0
     fi
     printf 'none'
     return 1
 }
 
 db_backend_label() {
-    local _b
-    _b=$(detect_db_backend 2>/dev/null) || _b="none"
+    local _b="none"
+    if ensure_db_backend 2>/dev/null; then
+        _b="$_DETECTED_DB"
+    fi
     case "$_b" in
         postgres) printf 'PostgreSQL (%s:%s/%s)' "$PG_HOST" "$PG_PORT" "$PG_DB" ;;
         mongo)    printf 'MongoDB (%s)' "$MONGO_URI" ;;
@@ -316,9 +360,9 @@ db_backend_label() {
 }
 
 db_get_u5g_ip() {
-    local _b _res=""
-    _b=$(detect_db_backend 2>/dev/null) || return 1
-    case "$_b" in
+    local _res=""
+    ensure_db_backend 2>/dev/null || return 1
+    case "$_DETECTED_DB" in
         postgres)
             _res=$(_psql_exec "SELECT COALESCE(NULLIF(ip, ''), inform_ip, '') FROM config.device WHERE model LIKE 'UMBBE%' AND adopted = true ORDER BY last_seen DESC NULLS LAST LIMIT 1;") || return 1
             ;;
@@ -332,9 +376,9 @@ db_get_u5g_ip() {
 }
 
 db_get_u5g_model() {
-    local _b _res=""
-    _b=$(detect_db_backend 2>/dev/null) || return 1
-    case "$_b" in
+    local _res=""
+    ensure_db_backend 2>/dev/null || return 1
+    case "$_DETECTED_DB" in
         postgres)
             _res=$(_psql_exec "SELECT COALESCE(model, '') FROM config.device WHERE model LIKE 'UMBBE%' AND adopted = true ORDER BY last_seen DESC NULLS LAST LIMIT 1;") || return 1
             ;;
@@ -348,10 +392,10 @@ db_get_u5g_model() {
 }
 
 db_get_mgmt_field() {
-    local _field="$1" _b _res=""
+    local _field="$1" _res=""
     printf '%s' "$_field" | grep -qE '^[a-zA-Z0-9_]+$' || return 1
-    _b=$(detect_db_backend 2>/dev/null) || return 1
-    case "$_b" in
+    ensure_db_backend 2>/dev/null || return 1
+    case "$_DETECTED_DB" in
         postgres)
             _res=$(_psql_exec "SELECT COALESCE((SELECT s.dynamic_part->>'${_field}' FROM config.setting s JOIN config.device d ON d.site_id = s.site_id WHERE s.key = 'mgmt' AND d.model LIKE 'UMBBE%' AND d.adopted = true ORDER BY d.last_seen DESC NULLS LAST LIMIT 1), (SELECT dynamic_part->>'${_field}' FROM config.setting WHERE key = 'mgmt' LIMIT 1), '');") || return 1
             ;;

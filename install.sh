@@ -73,10 +73,16 @@ main() {
 
     # --- Detect UniFi database backend (PostgreSQL or MongoDB) ---
     msg "Checking UniFi database..."
-    local ACTIVE_DB
-    ACTIVE_DB=$(detect_db_backend 2>/dev/null) || ACTIVE_DB="none"
+    local ACTIVE_DB="none"
+    if ensure_db_backend 2>/dev/null; then
+        ACTIVE_DB="$_DETECTED_DB"
+    fi
     if [ "$ACTIVE_DB" = "none" ]; then
         die "Neither PostgreSQL ($PG_HOST:$PG_PORT/$PG_DB) nor MongoDB ($MONGO_URI) is reachable."
+    fi
+    # Persist explicit 'postgres' mode to skip boot-time probing; keep 'auto' for MongoDB to allow seamless future PG upgrades
+    if [ "$ACTIVE_DB" = "postgres" ] && [ "$DB_MODE" = "auto" ]; then
+        DB_MODE="postgres"
     fi
     ok "Database detected: $(db_backend_label)"
     msg ""

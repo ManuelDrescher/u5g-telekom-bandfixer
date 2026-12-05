@@ -33,6 +33,7 @@ if [ -f "$CONFIG" ]; then
     # shellcheck source=/dev/null
     source "$CONFIG" 2>/dev/null || true
     resolve_band_profile 2>/dev/null || true
+    ensure_db_backend 2>/dev/null || true
 fi
 
 get_ip() {
@@ -258,7 +259,15 @@ print_menu() {
 action_force_check() {
     printf "\n${Y}Running band check...${NC}\n\n"
     [ -f "$BAND_FIX" ] || die "band-fix.sh not found at $BAND_FIX"
-    bash "$BAND_FIX" && printf "\n${G}✓ Done.${NC}\n" || printf "\n${R}✗ Check failed — see logs.${NC}\n"
+    local _rc=0
+    bash "$BAND_FIX" || _rc=$?
+    if [ "$_rc" -eq 0 ]; then
+        printf "\n${G}✓ Done.${NC}\n"
+    elif [ "$_rc" -eq 2 ]; then
+        printf "\n${Y}⚠ Modem offline or still initializing — retry shortly (see logs).${NC}\n"
+    else
+        printf "\n${R}✗ Check failed — see logs.${NC}\n"
+    fi
     pause
 }
 
