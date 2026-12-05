@@ -21,7 +21,7 @@ Enforcing band preferences manually on the U5G-Max is not enough because:
 - **Silent controller resets:** On provisioning or reconfiguration events, the UniFi controller pushes a default radio config that re-enables all bands.
 - **Ephemeral modem storage (`tmpfs`):** The U5G-Max runs in volatile memory — SSH keys, host keys, and manual `uiwwand-ctl` changes are wiped on every modem reboot.
 
-`u5gmax-telekom-bandfixer` solves this permanently from the Cloud Gateway's persistent `/data/` partition with **4 Telekom DE presets** plus an **Interactive Custom Band Builder**.
+`u5gmax-telekom-bandfixer` solves this permanently from the UCG/UDM persistent `/data/` partition with **4 Telekom DE presets** plus an **Interactive Custom Band Builder**.
 
 ---
 
@@ -41,10 +41,10 @@ Four Telekom-specific presets and an interactive custom band builder are built i
 
 ## What It Does & How the Scripts Work Together
 
-All persistent files live on the Cloud Gateway under `/data/u5gmax-telekom-bandfixer/`. Rather than installing anything permanently on the modem, the Cloud Gateway monitors and configures the U5G-Max over SSH via `uiwwand-ctl`.
+All persistent files live on the UCG/UDM under `/data/u5gmax-telekom-bandfixer/`. Rather than installing anything permanently on the modem, the UCG/UDM monitors and configures the U5G-Max over SSH via `uiwwand-ctl`.
 
 ```
-UniFi Cloud Gateway (/data/u5gmax-telekom-bandfixer/ — persistent)
+UCG/UDM (/data/u5gmax-telekom-bandfixer/ — persistent)
 ├── lib.sh                        Shared DB layer (PostgreSQL + MongoDB), profiles, custom builder, atomic config
 ├── install.sh                    One-time setup (local or via curl | bash)
 ├── band-fix.sh                   Core enforcement engine (runs every 5 min via cron)
@@ -94,7 +94,7 @@ How quickly your band profile is re-applied once the hardware has finished booti
 
 - **UCG/UDM** with root SSH access
 - **UniFi U5G-Max** (any `UMBBE*` model) adopted in UniFi Network
-- `python3` and `curl` available on the Cloud Gateway (preinstalled on UniFi OS)
+- `python3` and `curl` available on the UCG/UDM (preinstalled on UniFi OS)
 - `sshpass` (installed automatically via `apt-get` during setup if not already present)
 > [!CAUTION]
 > **Device SSH must be enabled** in UniFi Network (**Settings → Updates → Application "Network" → Device Updates → Device SSH Authentication**).
@@ -106,7 +106,7 @@ How quickly your band profile is re-applied once the hardware has finished booti
 
 ### Option 1: Direct one-line install from GitHub (recommended)
 
-SSH into your UniFi Cloud Gateway as `root` and run:
+SSH into your UCG/UDM as `root` and run:
 
 > [!NOTE]
 > *When running the script, the `Checking UniFi database...` or other operation steps **may take a moment**.*
@@ -152,7 +152,7 @@ Or run any action directly from the shell:
 | `u5gmax-telekom-bandfixer reboot-schedule` | Create, modify, or cancel a one-time, daily, or weekly modem reboot schedule (uses the gateway's local system timezone). |
 | `u5gmax-telekom-bandfixer diag` | Run system diagnostics: verify active profile, DB backend, detected modem model/IP, Device SSH state, `config` permissions (`600`), and live SSH connectivity. |
 | `u5gmax-telekom-bandfixer update` | Download the latest scripts from GitHub (verified via `curl -fsSL` and `bash -n` before replacing any file). |
-| `u5gmax-telekom-bandfixer uninstall` | Interactively confirm and completely remove the tool from the Cloud Gateway. |
+| `u5gmax-telekom-bandfixer uninstall` | Interactively confirm and completely remove the tool from the UCG/UDM. |
 
 ---
 
