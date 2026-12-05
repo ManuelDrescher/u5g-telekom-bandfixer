@@ -1,5 +1,13 @@
 # u5gmax-telekom-bandfixer
 
+> [!IMPORTANT]
+> **Deutsche Telekom — LTE Band 1 (2,100 MHz) / 5G n1 Update (May 2026):**
+> LTE Band 1 (2,100 MHz) is still active at select Telekom sites. While Telekom shut down 4G/5G Dynamic Spectrum Sharing (DSS) on this frequency in **May 2026** to prioritize 5G (**n1**), pure LTE Band 1 remains operational at older 4G-only towers, indoor repeaters, and sites awaiting hardware upgrades.
+>
+> Please note that this can lead to a general reduction in bandwidth if your connection previously used 4G/LTE carrier aggregation on Band 1 combined with 5G: once Band 1 is moved exclusively to 5G (**n1**) at your tower, the selected profile logic may prevent the previously LTE-based Band 1 from being utilized on 5G, and/or the modem may not (yet) support aggregating that combination.
+
+---
+
 Persistent LTE/5G band enforcement for the **UniFi U5G-Max** modem on **Deutsche Telekom (Germany)**, managed automatically from your UCG/UDM.
 
 Works natively with both newer UniFi Network versions (PostgreSQL) and older versions (MongoDB) — the right database backend is detected automatically.
@@ -33,7 +41,7 @@ Four Telekom-specific presets and an interactive custom band builder are built i
 | :- | :--- | :--- | :--- | :--- | :--- |
 | **1** | Telekom DE (Recommended — Block n28) *(default)* | `1,3,7,8,20,32` | `1,78` | `1,78` | Towers with `n78` or strong `n1`. Blocks `n28` while keeping `B8`/`B20` for coverage and LTE fallback. |
 | **2** | Telekom DE (Mid/High-Only) | `1,3,7,32` | `1,78` | `1,78` | Strong mid-band locations where the modem otherwise stays anchored on low-band `B20` or `B8`. |
-| **3** | Telekom DE (4CA LTE Focus) | `1,3,7,8,20,32` | `none` | `none` | Prioritizes 4CA LTE while blocking 5G via dummy entries |
+| **3** | Telekom DE (4CA LTE-Only) | `1,3,7,8,20,32` | `off` *(mode=`lte`)* | `off` *(mode=`lte`)* | Pure 4G/LTE carrier aggregation with 5G and 3G disabled. Note: omits 2100 MHz on towers where Band 1 moved exclusively to 5G `n1`. |
 | **4** | Telekom DE (All Bands + 3G Lock) | `1,3,7,8,20,32` | `1,28,78` | `1,28,78` | Default behavior **(as without the script)**, but 3G fallback is blocked. |
 | **5** | Custom (Interactive Band Builder) | *User-selected* | *User-selected* | *User-selected* | Custom selection of LTE and 5G bands via the interactive menu. |
 

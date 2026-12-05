@@ -436,10 +436,10 @@ resolve_band_profile() {
             ;;
         telekom_lte_4ca)
             PROFILE_NAME="Telekom DE (4CA LTE-Only)"
-            REQUIRED_MODE="5gnr,lte"
+            REQUIRED_MODE="lte"
             LTE_REQUIRED="1,3,7,8,20,32"
-            NR5G_SA_REQUIRED="78"
-            NR5G_NSA_REQUIRED="78"
+            NR5G_SA_REQUIRED=""
+            NR5G_NSA_REQUIRED=""
             ;;
         telekom_all)
             PROFILE_NAME="Telekom DE (All Bands + 3G Lock)"
@@ -571,7 +571,7 @@ prompt_custom_bands() {
             local _cur_lte
             _cur_lte=$(_build_lte_str)
             printf '\n\033[1mStep 1/2: Select LTE Bands\033[0m (toggle 1-6, \033[1ma\033[0m=all, \033[1mn\033[0m=none, or \033[1mEnter\033[0m to confirm):\n' >&2
-            printf '  [%s] 1) B1   (2100 MHz — Mid-band capacity)\n' "$(_mark $_b1)" >&2
+            printf '  [%s] 1) B1   (2100 MHz — Mid-band capacity, legacy 4G-only sites)\n' "$(_mark $_b1)" >&2
             printf '  [%s] 2) B3   (1800 MHz — Primary mid-band, 20+10 MHz)\n' "$(_mark $_b3)" >&2
             printf '  [%s] 3) B7   (2600 MHz — High-band capacity)\n' "$(_mark $_b7)" >&2
             printf '  [%s] 4) B8   (900 MHz  — Low-band coverage & CA)\n' "$(_mark $_b8)" >&2
@@ -632,7 +632,7 @@ prompt_custom_bands() {
             local _cur_nr
             _cur_nr=$(_build_nr_str)
             printf '\n\033[1mStep 2/2: Select 5G NR Bands\033[0m (toggle 1-3, \033[1ma\033[0m=all, \033[1mn\033[0m=none/4G-only, or \033[1mEnter\033[0m to confirm):\n' >&2
-            printf '  [%s] 1) n1   (2100 MHz — Mid-band / DSS)\n' "$(_mark $_n1)" >&2
+            printf '  [%s] 1) n1   (2100 MHz — Mid-band 5G NR)\n' "$(_mark $_n1)" >&2
             printf '  [%s] 2) n28  (700 MHz  — Low-band, long range & strong uplink)\n' "$(_mark $_n28)" >&2
             printf '  [%s] 3) n78  (3600 MHz — High-band C-Band, fastest if available)\n' "$(_mark $_n78)" >&2
             printf '  Active 5G bands: \033[1;36m%s\033[0m\n' "${_cur_nr:-(none — 4G/LTE-only mode)}" >&2

@@ -91,7 +91,7 @@ main() {
     msg "Select your Telekom DE band profile:"
     printf "  ${BOLD}1)${NC} Telekom DE (Recommended — Block n28)     — LTE B1/3/7/8/20/32, 5G n1/78\n"
     printf "  ${BOLD}2)${NC} Telekom DE (Mid/High-Only)               — LTE B1/3/7/32,      5G n1/78\n"
-    printf "  ${BOLD}3)${NC} Telekom DE (4CA LTE Focus)               — LTE B1/3/7/8/20/32, blocks 5G via dummy entries\n"
+    printf "  ${BOLD}3)${NC} Telekom DE (4CA LTE-Only)                — LTE B1/3/7/8/20/32, 5G off (mode=lte)\n"
     printf "  ${BOLD}4)${NC} Telekom DE (All Bands + 3G Lock)         — LTE B1/3/7/8/20/32, 5G n1/28/78\n"
     printf "  ${BOLD}5)${NC} Custom (Interactive Band Builder)        — Pick your own LTE & 5G bands\n"
     printf "\n"

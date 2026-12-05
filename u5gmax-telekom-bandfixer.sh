@@ -406,7 +406,7 @@ action_switch_profile() {
     printf "\n${Y}Switch band profile${NC}\n\n"
     printf "  ${W}1)${NC} Telekom DE (Recommended — Block n28)     — LTE B1/3/7/8/20/32, 5G n1/78\n"
     printf "  ${W}2)${NC} Telekom DE (Mid/High-Only)               — LTE B1/3/7/32,      5G n1/78\n"
-    printf "  ${W}3)${NC} Telekom DE (4CA LTE-Only — No-n78 Down)  — LTE B1/3/7/8/20/32, 5G n78-only\n"
+    printf "  ${W}3)${NC} Telekom DE (4CA LTE-Only)                — LTE B1/3/7/8/20/32, 5G off (mode=lte)\n"
     printf "  ${W}4)${NC} Telekom DE (All Bands + 3G Lock)         — LTE B1/3/7/8/20/32, 5G n1/28/78\n"
     printf "  ${W}5)${NC} Custom (Interactive Band Builder)        — Pick your own LTE & 5G bands\n"
     printf "  ${W}0)${NC} Cancel\n"
