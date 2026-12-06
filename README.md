@@ -60,7 +60,7 @@ Four Telekom-specific presets and an interactive custom band builder are built i
 | **5** | Custom (Interactive Band Builder) | *User-selected* | *User-selected* | *User-selected* | Custom selection of LTE and 5G bands via the interactive menu. |
 
 > [!IMPORTANT]
-> **Towers with 5G `n1` (following the May 2026 LTE Band 1 → 5G `n1` migration mentioned above):**
+> **Towers with 5G `n1` (following the May 2026 LTE Band 1 `B1` → 5G `n1` migration mentioned above):**
 >
 > If your connected cell tower provides **`n1`** on 5G (alongside 4G/LTE), the U5G-Max may will not use it at all.
 >
