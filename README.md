@@ -51,6 +51,10 @@ Enforcing band preferences manually on the U5G-Max is not enough because:
 
 Four Telekom-specific presets and an interactive custom band builder are built in (five options in total), and you can switch or customize them at any time via `u5gmax-telekom-bandfixer profile`:
 > Keep in mind that Deutsche Telekom and many other carriers have deactivated Dynamic Spectrum Sharing (DSS) and migrated 4G/LTE `B1` completely to 5G `n1`, so `B1` on 4G/LTE may no longer be available on your cell tower.
+>
+> In this case you should use the "Interactive Band Builder" and explicitly disable `B1` on 4G/LTE for correct band-aggregation and bandwidth.
+> For example: Your tower provides 5G `n1` (good signal) and `n28`. If you do not disable 4G/LTE `B1`, the 4G/LTE bonding may use Low-Bandbwith `B3` instead of e.g. `B3+B8`. The correct setting would be 4G/LTE `B1`disabled and 5G **only** `n1` enabled.
+> In summary, there could be a little bit of "playing around" for the best settings on your location.
 
 | # | Profile | LTE (`lte_band`) | 5G SA (`nr5g_sa_band`) | 5G NSA (`nr5g_nsa_band`) | Best For |
 | :- | :--- | :--- | :--- | :--- | :--- |
@@ -59,24 +63,6 @@ Four Telekom-specific presets and an interactive custom band builder are built i
 | **3** | Telekom DE (4CA LTE-Only) | `1,3,7,8,20,32` | `off` *(mode=`lte`)* | `off` *(mode=`lte`)* | Pure 4G/LTE carrier aggregation with 5G and 3G disabled. Note: omits 2100 MHz on towers where Band 1 moved exclusively to 5G `n1`. |
 | **4** | Telekom DE (All Bands + 3G Lock) | `1,3,7,8,20,32` | `1,28,78` | `1,28,78` | Default behavior **(as without the script)**, but 3G fallback is blocked. |
 | **5** | Custom (Interactive Band Builder) | *User-selected* | *User-selected* | *User-selected* | Custom selection of LTE and 5G bands via the interactive menu. |
-
-> [!IMPORTANT]
-> **Towers with 5G `n1` (following the May 2026 LTE Band 1 `B1` → 5G `n1` migration mentioned above):**
->
-> If your connected cell tower provides **`n1`** on 5G (alongside 4G/LTE), the U5G-Max may will not use it at all.
->
-> To force the significantly faster 5G **`n1`** band, use **Option 5 — Custom (Interactive Band Builder)**:
-> 1. Explicitly **deselect LTE Band 1 (`B1`)** in the 4G/LTE band selection.
-> 2. Ensure that **`n1`** is enabled in the 5G NR band selection.
->
-> With this configuration, the U5G-Max will switch to and use the significantly faster 5G **`n1`** band.
->
-> The internal logic of the U5G is, by definition, not transparent. However, in my test environment I have observed the following:
-> If the `n1` 5G is available with a very strong signal, the U5G does not and **will never** utilize it unless I explicitly disable `B1` for 4G/LTE.
-> 
-> It appears that `B1/n1` has nothing to do with the topic of “getting stuck”.Rather, the modem's logic is such that it simply does not use `n1` as long as `B1` remains a valid internal system option and can`t handle the deactivation of DSS.
-> 
-> > This warrants further testing, for which I will need the help of other users. But keep that in mind.
 
 ---
 
