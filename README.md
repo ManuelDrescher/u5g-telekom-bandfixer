@@ -1,12 +1,12 @@
 <table>
   <tr>
     <td align="center" width="50%">
-      <img src="assets/B3_n28.png" alt="4G/LTE B3 anchor with 5G n28" width="100%"><br>
-      <sub><b>4G/LTE B3 anchor with 5G n28</b></sub>
+      <img src="assets/n28.png" alt="" width="100%"><br>
+      <sub><b>4G/LTE with 5G n28 (even though n1 is available, 5G Max stays stuck on n28) n28 (even though n1 is available, 5G Max stays stuck on n28)</b></sub>
     </td>
     <td align="center" width="50%">
-      <img src="assets/B3_n1_lock.png" alt="4G/LTE B3 anchor with 5G n1 forced" width="100%"><br>
-      <sub><b>4G/LTE B3 anchor with 5G n1 forced</b></sub>
+      <img src="assets/n1_lock.png" alt="4G/LTE B3 anchor with 5G n1 forced" width="100%"><br>
+      <sub><b>4G/LTE with forced 5G n1</b></sub>
     </td>
   </tr>
 </table>
