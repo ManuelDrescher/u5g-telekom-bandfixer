@@ -71,7 +71,7 @@ Four Telekom-specific presets and an interactive custom band builder are built i
 > With this configuration, the U5G-Max will switch to and use the significantly faster 5G **`n1`** band.
 >
 > The internal logic of the U5G is, by definition, not transparent. However, in my test environment I have observed the following:
-> If the `n1` 5G band is available with a very strong signal, the U5G does not and will never utilize it unless I explicitly disable band 1 `B1` for 4G/LTE.
+> If the `n1` 5G is available with a very strong signal, the U5G does not and will never utilize it unless I explicitly disable `B1` for 4G/LTE.
 > > This warrants further testing, for which I will need the help of other users.
 
 ---
