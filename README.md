@@ -99,6 +99,7 @@ How quickly your band profile is re-applied once the hardware has finished booti
 | **Silent controller reset** *(UniFi resets bands without reboot)* | **~2 seconds to max. 5 minutes** *(avg. ~2.5 min)* | Detected on the next `*/5` cron tick and corrected immediately (~1–2s). |
 | **3G / WCDMA fallback** *(modem temporarily stuck on 3G)* | **+10 to max. 60 seconds** | Forces configured radio mode (`5gnr,lte` or `lte`) and polls `get-radio-status` every 10s until LTE/5G reregisters, then enforces bands. |
 
+So, don't panic if the modifications aren't immediately re-applied after a restart...just wait a moment.
 ---
 
 ## Requirements
