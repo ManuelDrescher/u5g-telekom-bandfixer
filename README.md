@@ -62,7 +62,7 @@ Four Telekom-specific presets and an interactive custom band builder are built i
 > [!IMPORTANT]
 > **Towers with 5G `n1` (following the May 2026 LTE Band 1 → 5G `n1` migration mentioned above):**
 >
-> If your connected cell tower provides **`n1`** on 5G (alongside 4G/LTE), the U5G-Max may lock onto **`n28`** and will not use **`n1`** at all.
+> If your connected cell tower provides **`n1`** on 5G (alongside 4G/LTE), the U5G-Max may will not use it at all.
 >
 > To force the significantly faster 5G **`n1`** band, use **Option 5 — Custom (Interactive Band Builder)**:
 > 1. Explicitly **deselect LTE Band 1 (`B1`)** in the 4G/LTE band selection.
