@@ -38,7 +38,9 @@ rotate_log() {
         ensure_tmp_dir
         local _ltmp
         _ltmp=$(mktemp "$TMP_DIR/.logrot-XXXXXX")
+        lib_register_tmp "$_ltmp"
         tail -n 500 "$LOG_FILE" > "$_ltmp" && mv "$_ltmp" "$LOG_FILE"
+        lib_unregister_tmp "$_ltmp"
         log "Log rotated (kept last 500 lines)"
     fi
 }
@@ -50,13 +52,16 @@ _update_known_hosts() {
         ssh-keygen -R "$_old" -f "$KNOWN_HOSTS" 2>/dev/null || true
     fi
     _kh=$(mktemp "$TMP_DIR/.kh-XXXXXX")
+    lib_register_tmp "$_kh"
     if ! _keyscan_bg "$_new" "$_kh"; then
         rm -f "$_kh"
+        lib_unregister_tmp "$_kh"
         return 1
     fi
     chmod 600 "$_kh"
     mv "$_kh" "$KNOWN_HOSTS"
     chmod 600 "$KNOWN_HOSTS"
+    lib_unregister_tmp "$_kh"
     printf '%s\n' "$_new" | config_write_atomic "$LAST_IP_FILE"
     return 0
 }
@@ -119,14 +124,17 @@ _reinstall_key() {
     log "Rescanning host key for $_ip..."
     local _kh
     _kh=$(mktemp "$TMP_DIR/.reinstall-kh-XXXXXX")
+    lib_register_tmp "$_kh"
     if ! _keyscan_bg "$_ip" "$_kh"; then
         rm -f "$_kh"
+        lib_unregister_tmp "$_kh"
         log "Host key scan failed — modem unreachable at $_ip"
         return 1
     fi
     chmod 600 "$_kh"
     mv "$_kh" "$KNOWN_HOSTS"
     chmod 600 "$KNOWN_HOSTS"
+    lib_unregister_tmp "$_kh"
     printf '%s\n' "$_ip" | config_write_atomic "$LAST_IP_FILE"
 
     local _pk_err=""
@@ -143,11 +151,24 @@ _uiwwand_call() {
     local _payload="$1" _out _err _rc=0
     _out=$(mktemp "$TMP_DIR/.ctl-out-XXXXXX")
     _err=$(mktemp "$TMP_DIR/.ctl-err-XXXXXX")
+    lib_register_tmp "$_out" "$_err"
     printf '%s\n' "$_payload" | _ssh_bg "$_out" "$_err" "${SSH_OPTS[@]}" "${SSH_USER}@${U5G_IP}" "uiwwand-ctl" || _rc=$?
     _UIWWAND_OUT=$(cat "$_out" 2>/dev/null || true)
     _UIWWAND_ERR=$(strip_nonprintable "$(tail -n 1 "$_err" 2>/dev/null || true)")
     rm -f "$_out" "$_err"
+    lib_unregister_tmp "$_out" "$_err"
     return "$_rc"
+}
+
+_json_result_ok() {
+    printf '%s' "${1:-}" | python3 -c '
+import json, sys
+try:
+    d = json.load(sys.stdin)
+    sys.exit(0 if isinstance(d, dict) and isinstance(d.get("result"), dict) and not d.get("error") else 1)
+except Exception:
+    sys.exit(1)
+' 2>/dev/null
 }
 
 check_compliance() {
@@ -195,11 +216,24 @@ except Exception as e:
 
 # --- Initialization ---
 ensure_tmp_dir
-rotate_log
 
+LOCK_ACQUIRED=0
 LOCK_BASE="/run"
-[ -d "$LOCK_BASE" ] && [ -w "$LOCK_BASE" ] || LOCK_BASE="/tmp"
+[ -d "$LOCK_BASE" ] && [ -w "$LOCK_BASE" ] || LOCK_BASE="$TMP_DIR"
 LOCK_DIR="${LOCK_BASE}/${APP_NAME}.lock"
+
+cleanup() {
+    lib_cleanup_tmp
+    if [ "$LOCK_ACQUIRED" -eq 1 ] && [ -n "${LOCK_DIR:-}" ]; then
+        rm -rf -- "${LOCK_DIR:?}" 2>/dev/null || true
+    fi
+}
+trap cleanup EXIT INT TERM
+
+for _req_cmd in ssh ssh-keygen ssh-keyscan python3; do
+    command -v "$_req_cmd" >/dev/null 2>&1 || die "Required command not found: $_req_cmd"
+done
+
 if ! mkdir "$LOCK_DIR" 2>/dev/null; then
     _lock_pid=""
     if [ -f "$LOCK_DIR/pid" ]; then
@@ -211,19 +245,21 @@ if ! mkdir "$LOCK_DIR" 2>/dev/null; then
             _lock_pid=$(cat "$LOCK_DIR/pid" 2>/dev/null || true)
         fi
     fi
-    if [ -n "$_lock_pid" ] && kill -0 "$_lock_pid" 2>/dev/null; then
+    if [[ "$_lock_pid" =~ ^[0-9]+$ ]] && [ "$_lock_pid" -gt 0 ] && kill -0 "$_lock_pid" 2>/dev/null; then
         log "Another instance is running (pid $_lock_pid) — exiting"
-        exit 0
+        exit "$EXIT_RETRY"
     fi
     log "Removing stale lock ($LOCK_DIR)"
-    rm -rf "$LOCK_DIR" 2>/dev/null || true
+    rm -rf -- "${LOCK_DIR:?}" 2>/dev/null || true
     if ! mkdir "$LOCK_DIR" 2>/dev/null; then
         log "Another instance is running — exiting"
-        exit 0
+        exit "$EXIT_RETRY"
     fi
 fi
+LOCK_ACQUIRED=1
 printf '%s\n' "$$" > "$LOCK_DIR/pid"
-trap 'rm -rf "$LOCK_DIR" 2>/dev/null || true' EXIT
+
+rotate_log
 
 # --- Load configuration ---
 [ -f "$CONFIG" ] || die "Config not found: $CONFIG (run install.sh first)"
@@ -262,6 +298,7 @@ SSH_OPTS=(-i "$SSH_KEY" -o BatchMode=yes -o ConnectTimeout=10 -o StrictHostKeyCh
 log_step "Checking SSH connectivity..."
 _chk_out=$(mktemp "$TMP_DIR/.chk-out-XXXXXX")
 _chk_err=$(mktemp "$TMP_DIR/.chk-err-XXXXXX")
+lib_register_tmp "$_chk_out" "$_chk_err"
 
 if ! printf '' | _ssh_bg "$_chk_out" "$_chk_err" "${SSH_OPTS[@]}" "${SSH_USER}@${U5G_IP}" "exit 0"; then
     _ssh_emsg=$(strip_nonprintable "$(tail -n 1 "$_chk_err" 2>/dev/null || true)")
@@ -303,11 +340,13 @@ if ! printf '' | _ssh_bg "$_chk_out" "$_chk_err" "${SSH_OPTS[@]}" "${SSH_USER}@$
             if ! printf '' | _ssh_bg "$_chk_out" "$_chk_err" "${SSH_OPTS[@]}" "${SSH_USER}@${U5G_IP}" "exit 0"; then
                 _ssh_emsg=$(strip_nonprintable "$(tail -n 1 "$_chk_err" 2>/dev/null || true)")
                 rm -f "$_chk_out" "$_chk_err"
+                lib_unregister_tmp "$_chk_out" "$_chk_err"
                 log "WARNING: SSH to U5G-Max failed even after key reinstall${_ssh_emsg:+ ($_ssh_emsg)}"
                 exit "$EXIT_RETRY"
             fi
         else
             rm -f "$_chk_out" "$_chk_err"
+            lib_unregister_tmp "$_chk_out" "$_chk_err"
             log "WARNING: SSH to U5G-Max failed — device offline or unreachable"
             exit "$EXIT_RETRY"
         fi
@@ -324,6 +363,7 @@ else
     fi
 fi
 rm -f "$_chk_out" "$_chk_err"
+lib_unregister_tmp "$_chk_out" "$_chk_err"
 
 # --- Read live ICCID from modem (survives SIM swaps) ---
 log_step "Reading ICCID from modem..."
@@ -371,7 +411,7 @@ RAT_MODE=$(strip_nonprintable "$RAT_MODE")
 if [ "$RAT_MODE" = "WCDMA" ]; then
     log "WARNING: WCDMA detected — modem stuck on 3G, forcing reregistration to $REQUIRED_MODE"
     _uiwwand_call "$(printf '{"method":"set-radio-pref","params":{"iccid":"%s","mode":"%s"}}' "$ICCID" "$REQUIRED_MODE")" || true
-    if printf '%s' "$_UIWWAND_OUT" | grep -q '"result":{}'; then
+    if _json_result_ok "$_UIWWAND_OUT"; then
         log "SUCCESS: RAT mode reconfiguration triggered"
     else
         log "WARNING: Unexpected RAT recovery response: $_UIWWAND_OUT"
@@ -431,7 +471,7 @@ else
 fi
 
 _uiwwand_call "$PAYLOAD" || die "set-radio-pref command failed${_UIWWAND_ERR:+ ($_UIWWAND_ERR)}"
-if printf '%s' "$_UIWWAND_OUT" | grep -q '"result":{}'; then
+if _json_result_ok "$_UIWWAND_OUT"; then
     log "SUCCESS: Band configuration applied"
 else
     die "Unexpected response from set-radio-pref: $_UIWWAND_OUT"

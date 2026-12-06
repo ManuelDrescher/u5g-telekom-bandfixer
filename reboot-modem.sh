@@ -15,11 +15,13 @@ log() {
 }
 
 ensure_tmp_dir
+trap 'lib_cleanup_tmp' EXIT INT TERM
 
 [ -f "$CONFIG" ] || { log "ERROR: config not found at $CONFIG — aborting"; exit 1; }
 # shellcheck source=/dev/null
 source "$CONFIG"
 : "${SSH_USER:?CONFIG missing SSH_USER}"
+validate_ssh_user "$SSH_USER" || { log "ERROR: invalid SSH_USER in config — aborting"; exit 1; }
 : "${REBOOT_SCHEDULE:?CONFIG missing REBOOT_SCHEDULE}"
 ensure_db_backend 2>/dev/null || true
 
@@ -45,6 +47,7 @@ SSH_OPTS=(-i "$SSH_KEY" -o BatchMode=yes -o ConnectTimeout=10 -o StrictHostKeyCh
 log "Sending reboot command to U5G-Max at $U5G_IP..."
 _rout=$(mktemp "$TMP_DIR/.reboot-out-XXXXXX")
 _rerr=$(mktemp "$TMP_DIR/.reboot-err-XXXXXX")
+lib_register_tmp "$_rout" "$_rerr"
 
 printf '{"method":"reboot"}\n' | _ssh_bg "$_rout" "$_rerr" "${SSH_OPTS[@]}" "${SSH_USER}@${U5G_IP}" "uiwwand-ctl" || true
 _resp=$(cat "$_rout" 2>/dev/null || true)
@@ -57,6 +60,7 @@ else
     log "SSH reboot command sent"
 fi
 rm -f "$_rout" "$_rerr"
+lib_unregister_tmp "$_rout" "$_rerr"
 
 # Wait for modem to drop SSH and begin rebooting (avoid false positive before shutdown)
 log "Waiting 60s for modem reboot cycle to start..."
@@ -82,13 +86,16 @@ while [ "$SECONDS" -lt "$_max_poll" ]; do
     fi
 
     _ks=$(mktemp "$TMP_DIR/.reboot-ks-XXXXXX")
+    lib_register_tmp "$_ks"
     if _keyscan_bg "$_poll_ip" "$_ks"; then
         rm -f "$_ks"
+        lib_unregister_tmp "$_ks"
         _online=1
         log "U5G-Max SSH daemon reachable at $_poll_ip after $((60 + SECONDS))s"
         break
     fi
     rm -f "$_ks"
+    lib_unregister_tmp "$_ks"
 
     if [ $((SECONDS - _last_log)) -ge 30 ]; then
         log "Modem not reachable yet at $_poll_ip — retrying (${SECONDS}s into poll)..."

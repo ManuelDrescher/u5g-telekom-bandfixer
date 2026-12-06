@@ -7,6 +7,17 @@
 
 set -euo pipefail
 
+_KH_TMP=""
+_STAGE_DIR=""
+cleanup_installer() {
+    [ -n "${_KH_TMP:-}" ] && rm -f -- "$_KH_TMP" 2>/dev/null || true
+    [ -n "${_STAGE_DIR:-}" ] && rm -rf -- "${_STAGE_DIR:?}" 2>/dev/null || true
+    if [ "$(type -t lib_cleanup_tmp)" = "function" ]; then
+        lib_cleanup_tmp
+    fi
+}
+trap cleanup_installer EXIT INT TERM
+
 # Wrap the entire script in main() so bash reads the full stream before executing
 # when invoked via `curl ... | bash`.
 main() {
@@ -21,9 +32,6 @@ main() {
     ok()   { printf '%b✓ %s%b\n' "$GREEN" "$*" "$NC"; }
     warn() { printf '%b⚠ %s%b\n' "$YELLOW" "$*" "$NC"; }
     die()  { printf '%b✗ ERROR: %s%b\n' "$RED" "$*" "$NC" >&2; exit 1; }
-
-    local _KH_TMP="" _STAGE_DIR=""
-    trap '[ -n "${_KH_TMP:-}" ] && rm -f "${_KH_TMP:-}"; [ -n "${_STAGE_DIR:-}" ] && rm -rf "${_STAGE_DIR:-}"' EXIT
 
     msg ""
     msg "=== u5gmax-telekom-bandfixer installer ==="
@@ -89,21 +97,21 @@ main() {
 
     # --- Select Telekom DE profile or Custom Interactive Builder (reads safely from /dev/tty) ---
     msg "Select your Telekom DE band profile:"
-    printf "  ${BOLD}1)${NC} Telekom DE (Recommended — Block n28)     — LTE B1/3/7/8/20/32, 5G n1/78\n"
-    printf "  ${BOLD}2)${NC} Telekom DE (Mid/High-Only)               — LTE B1/3/7/32,      5G n1/78\n"
-    printf "  ${BOLD}3)${NC} Telekom DE (4CA LTE-Only)                — LTE B1/3/7/8/20/32, 5G off (mode=lte)\n"
-    printf "  ${BOLD}4)${NC} Telekom DE (All Bands + 3G Lock)         — LTE B1/3/7/8/20/32, 5G n1/28/78\n"
-    printf "  ${BOLD}5)${NC} Custom (Interactive Band Builder)        — Pick your own LTE & 5G bands\n"
-    printf "\n"
+    printf '  %b1)%b Telekom DE (Recommended — Block n28)     — LTE B1/3/7/8/20/32, 5G n1/78\n' "$BOLD" "$NC"
+    printf '  %b2)%b Telekom DE (Mid/High-Only)               — LTE B1/3/7/32,      5G n1/78\n' "$BOLD" "$NC"
+    printf '  %b3)%b Telekom DE (4CA LTE-Only)                — LTE B1/3/7/8/20/32, 5G off (mode=lte)\n' "$BOLD" "$NC"
+    printf '  %b4)%b Telekom DE (All Bands + 3G Lock)         — LTE B1/3/7/8/20/32, 5G n1/28/78\n' "$BOLD" "$NC"
+    printf '  %b5)%b Custom (Interactive Band Builder)        — Pick your own LTE & 5G bands\n' "$BOLD" "$NC"
+    printf '\n'
     local _PROFILE_CHOICE=""
-    read_tty _PROFILE_CHOICE "  Choose [1]: "
+    read_tty _PROFILE_CHOICE "  Choose [1]: " || true
 
     case "${_PROFILE_CHOICE:-1}" in
         1|"") PROFILE="telekom";         resolve_band_profile ;;
         2)    PROFILE="telekom_high";    resolve_band_profile ;;
         3)    PROFILE="telekom_lte_4ca"; resolve_band_profile ;;
         4)    PROFILE="telekom_all";     resolve_band_profile ;;
-        5)    prompt_custom_bands ;;
+        5)    prompt_custom_bands || die "Custom band selection cancelled." ;;
         *)    die "Invalid choice — run install.sh again." ;;
     esac
 
@@ -148,6 +156,10 @@ main() {
     msg "Checking SSH key..."
     if [ -f "$SSH_KEY" ]; then
         warn "SSH key already exists at $SSH_KEY — keeping existing key"
+        if [ ! -f "${SSH_KEY}.pub" ]; then
+            ssh-keygen -y -f "$SSH_KEY" > "${SSH_KEY}.pub"
+            ok "Regenerated missing public key: ${SSH_KEY}.pub"
+        fi
     else
         ssh-keygen -t ed25519 -f "$SSH_KEY" -N "" -q -C "${APP_NAME}@$(hostname)" < /dev/null
         ok "SSH key generated: $SSH_KEY"
@@ -196,6 +208,26 @@ main() {
     validate_iccid "$ICCID" || die "Unexpected ICCID format: '$ICCID'"
     ok "ICCID: $ICCID"
 
+    # --- Preserve existing reboot schedule on re-install ---
+    local _prev_rtime="" _prev_rsched="" _prev_rdays=""
+    if [ -f "$CONFIG" ]; then
+        _prev_rtime=$(
+            # shellcheck source=/dev/null
+            source "$CONFIG" 2>/dev/null || true
+            printf '%s' "${REBOOT_TIME:-}"
+        )
+        _prev_rsched=$(
+            # shellcheck source=/dev/null
+            source "$CONFIG" 2>/dev/null || true
+            printf '%s' "${REBOOT_SCHEDULE:-}"
+        )
+        _prev_rdays=$(
+            # shellcheck source=/dev/null
+            source "$CONFIG" 2>/dev/null || true
+            printf '%s' "${REBOOT_DAYS:-}"
+        )
+    fi
+
     # --- Write config atomically (single-quoted, chmod 600) ---
     msg "Writing configuration..."
     {
@@ -215,6 +247,13 @@ main() {
             printf 'CUSTOM_NR5G_SA=%s\n' "$(shell_quote "$CUSTOM_NR5G_SA")"
             printf 'CUSTOM_NR5G_NSA=%s\n' "$(shell_quote "$CUSTOM_NR5G_NSA")"
         fi
+        if [ -n "$_prev_rtime" ] && [ -n "$_prev_rsched" ] && validate_reboot_time "$_prev_rtime"; then
+            printf 'REBOOT_TIME=%s\n' "$(shell_quote "$_prev_rtime")"
+            printf 'REBOOT_SCHEDULE=%s\n' "$(shell_quote "$_prev_rsched")"
+            if [ "$_prev_rsched" = "weekly" ] && validate_reboot_days "$_prev_rdays"; then
+                printf 'REBOOT_DAYS=%s\n' "$(shell_quote "$_prev_rdays")"
+            fi
+        fi
     } | config_write_atomic "$CONFIG"
 
     printf '%s\n' "$ICCID" | config_write_atomic "$ICCID_CACHE_FILE"
@@ -223,17 +262,29 @@ main() {
 
     # --- Install scripts to /data/ and CLI to /usr/local/sbin/ ---
     msg "Installing scripts..."
-    local _f
+    local _f _cp_tmp
     for _f in lib.sh band-fix.sh on-boot.sh reboot-modem.sh uninstall.sh u5gmax-telekom-bandfixer.sh; do
         if [ "$USE_LOCAL" -eq 1 ]; then
             [ -f "$INSTALLER_DIR/$_f" ] || die "Missing local source file: $INSTALLER_DIR/$_f"
             bash -n "$INSTALLER_DIR/$_f" 2>/dev/null || die "Syntax error in $INSTALLER_DIR/$_f"
-            cp "$INSTALLER_DIR/$_f" "$DATA_DIR/$_f"
+            if [ ! "$INSTALLER_DIR/$_f" -ef "$DATA_DIR/$_f" ]; then
+                _cp_tmp=$(mktemp "$TMP_DIR/.inst-XXXXXX")
+                lib_register_tmp "$_cp_tmp"
+                cp "$INSTALLER_DIR/$_f" "$_cp_tmp"
+                chmod 755 "$_cp_tmp"
+                mv "$_cp_tmp" "$DATA_DIR/$_f"
+                lib_unregister_tmp "$_cp_tmp"
+            fi
             chmod 755 "$DATA_DIR/$_f"
         else
             if [ "$_f" = "lib.sh" ] && [ -f "${_STAGE_DIR}/lib.sh" ]; then
-                cp "${_STAGE_DIR}/lib.sh" "$DATA_DIR/lib.sh"
+                _cp_tmp=$(mktemp "$TMP_DIR/.inst-XXXXXX")
+                lib_register_tmp "$_cp_tmp"
+                cp "${_STAGE_DIR}/lib.sh" "$_cp_tmp"
+                chmod 755 "$_cp_tmp"
+                mv "$_cp_tmp" "$DATA_DIR/lib.sh"
                 chmod 755 "$DATA_DIR/lib.sh"
+                lib_unregister_tmp "$_cp_tmp"
             else
                 download_verified_script "${REPO_RAW_BASE}/${_f}" "$DATA_DIR/$_f" 755 || \
                     die "Download or syntax verification failed: ${REPO_RAW_BASE}/${_f}"
@@ -241,8 +292,14 @@ main() {
         fi
     done
 
-    cp "$DATA_DIR/u5gmax-telekom-bandfixer.sh" "$CLI_DEST"
+    mkdir -p "$(dirname "$CLI_DEST")"
+    _cp_tmp=$(mktemp "$TMP_DIR/.cli-XXXXXX")
+    lib_register_tmp "$_cp_tmp"
+    cp "$DATA_DIR/u5gmax-telekom-bandfixer.sh" "$_cp_tmp"
+    chmod 755 "$_cp_tmp"
+    mv "$_cp_tmp" "$CLI_DEST"
     chmod 755 "$CLI_DEST"
+    lib_unregister_tmp "$_cp_tmp"
     ok "Scripts installed to $DATA_DIR and $CLI_DEST"
 
     # --- Install cron job ---
@@ -253,7 +310,13 @@ main() {
     # --- Apply initial band fix ---
     msg ""
     msg "Running initial band fix..."
-    "$DATA_DIR/band-fix.sh"
+    local _bf_rc=0
+    "$DATA_DIR/band-fix.sh" || _bf_rc=$?
+    if [ "$_bf_rc" -eq 2 ]; then
+        warn "Initial band fix deferred (modem offline or initializing — cron will retry automatically every 5 min)."
+    elif [ "$_bf_rc" -ne 0 ]; then
+        die "Initial band fix failed (exit $_bf_rc) — check $LOG_FILE."
+    fi
 
     printf '\n'
     ok "${APP_NAME} installed successfully!"

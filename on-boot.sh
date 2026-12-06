@@ -9,7 +9,8 @@ SCRIPT_DEST="$DATA_DIR/band-fix.sh"
 LOG_FILE="$DATA_DIR/band-fix.log"
 
 log() {
-    printf '[%s] on-boot: %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$(printf '%s' "$*" | tr -d '\r\n')" >> "$LOG_FILE"
+    [ -d "$DATA_DIR" ] || mkdir -p "$DATA_DIR" 2>/dev/null || return 0
+    printf '[%s] on-boot: %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$(printf '%s' "$*" | tr -d '\r\n' | tr -cd '[:print:]')" >> "$LOG_FILE"
 }
 
 [ -f "$DATA_DIR/lib.sh" ] || { log "lib.sh not found — skipping"; exit 0; }
@@ -17,6 +18,7 @@ log() {
 
 # shellcheck source=lib.sh
 source "$DATA_DIR/lib.sh"
+trap 'lib_cleanup_tmp' EXIT INT TERM
 ensure_tmp_dir
 
 if [ -f "$CONFIG" ]; then
@@ -37,28 +39,36 @@ fi
 
 # Restore recurring reboot cron job (daily / weekly) if wiped by a firmware update
 if [ ! -f "$REBOOT_CRON_FILE" ] && [ -n "${REBOOT_TIME:-}" ] && [ -n "${REBOOT_SCHEDULE:-}" ]; then
-    _h=$(printf '%s' "$REBOOT_TIME" | cut -d: -f1)
-    _m=$(printf '%s' "$REBOOT_TIME" | cut -d: -f2)
-    _tz=$(date +%Z)
-    if [ "$REBOOT_SCHEDULE" = "daily" ]; then
-        printf 'SHELL=/bin/bash\nPATH=/usr/local/sbin:/usr/local/bin:/sbin:/bin:/usr/sbin:/usr/bin\n%s %s * * * root %s/reboot-modem.sh >> %s 2>&1\n' \
-            "$_m" "$_h" "$DATA_DIR" "$LOG_FILE" > "$REBOOT_CRON_FILE"
-        chmod 644 "$REBOOT_CRON_FILE"
-        log "Reboot schedule restored: daily $REBOOT_TIME ($_tz)"
-    elif [ "$REBOOT_SCHEDULE" = "weekly" ] && [ -n "${REBOOT_DAYS:-}" ]; then
-        printf 'SHELL=/bin/bash\nPATH=/usr/local/sbin:/usr/local/bin:/sbin:/bin:/usr/sbin:/usr/bin\n%s %s * * %s root %s/reboot-modem.sh >> %s 2>&1\n' \
-            "$_m" "$_h" "$REBOOT_DAYS" "$DATA_DIR" "$LOG_FILE" > "$REBOOT_CRON_FILE"
-        chmod 644 "$REBOOT_CRON_FILE"
-        log "Reboot schedule restored: weekly ($REBOOT_DAYS) $REBOOT_TIME ($_tz)"
+    if validate_reboot_time "$REBOOT_TIME"; then
+        _h=$(printf '%s' "$REBOOT_TIME" | cut -d: -f1)
+        _m=$(printf '%s' "$REBOOT_TIME" | cut -d: -f2)
+        _tz=$(date +%Z)
+        if [ "$REBOOT_SCHEDULE" = "daily" ]; then
+            printf 'SHELL=/bin/bash\nPATH=/usr/local/sbin:/usr/local/bin:/sbin:/bin:/usr/sbin:/usr/bin\n%s %s * * * root %s/reboot-modem.sh >> %s 2>&1\n' \
+                "$_m" "$_h" "$DATA_DIR" "$LOG_FILE" | write_cron_atomic "$REBOOT_CRON_FILE"
+            log "Reboot schedule restored: daily $REBOOT_TIME ($_tz)"
+        elif [ "$REBOOT_SCHEDULE" = "weekly" ] && validate_reboot_days "${REBOOT_DAYS:-}"; then
+            printf 'SHELL=/bin/bash\nPATH=/usr/local/sbin:/usr/local/bin:/sbin:/bin:/usr/sbin:/usr/bin\n%s %s * * %s root %s/reboot-modem.sh >> %s 2>&1\n' \
+                "$_m" "$_h" "$REBOOT_DAYS" "$DATA_DIR" "$LOG_FILE" | write_cron_atomic "$REBOOT_CRON_FILE"
+            log "Reboot schedule restored: weekly ($REBOOT_DAYS) $REBOOT_TIME ($_tz)"
+        fi
+    else
+        log "WARNING: Invalid REBOOT_TIME in config — skipping reboot cron restore"
     fi
 fi
 
 # Restore CLI binary from /data/ (or GitHub fallback with syntax validation)
 CLI_SRC="$DATA_DIR/u5gmax-telekom-bandfixer.sh"
 if [ ! -f "$CLI_DEST" ]; then
+    mkdir -p "$(dirname "$CLI_DEST")"
     if [ -f "$CLI_SRC" ]; then
-        cp "$CLI_SRC" "$CLI_DEST"
+        _cli_tmp=$(mktemp "$TMP_DIR/.cli-XXXXXX")
+        lib_register_tmp "$_cli_tmp"
+        cp "$CLI_SRC" "$_cli_tmp"
+        chmod 755 "$_cli_tmp"
+        mv "$_cli_tmp" "$CLI_DEST"
         chmod 755 "$CLI_DEST"
+        lib_unregister_tmp "$_cli_tmp"
         log "CLI command restored from $CLI_SRC"
     elif command -v curl >/dev/null 2>&1; then
         if download_verified_script "${REPO_RAW_BASE}/u5gmax-telekom-bandfixer.sh" "$CLI_DEST" 755; then
@@ -86,8 +96,10 @@ while [ "$SECONDS" -lt "$_max_wait" ]; do
 
     if validate_ip "$IP"; then
         _ks=$(mktemp "$TMP_DIR/.boot-ks-XXXXXX")
+        lib_register_tmp "$_ks"
         if _keyscan_bg "$IP" "$_ks"; then
             rm -f "$_ks"
+            lib_unregister_tmp "$_ks"
             log "U5G-Max reachable at $IP ($(db_backend_label)) after ${SECONDS}s — running band-fix..."
             _bf_rc=0
             "$SCRIPT_DEST" >> "$LOG_FILE" 2>&1 || _bf_rc=$?
@@ -100,6 +112,7 @@ while [ "$SECONDS" -lt "$_max_wait" ]; do
             continue
         fi
         rm -f "$_ks"
+        lib_unregister_tmp "$_ks"
         if [ $((SECONDS - _last_log)) -ge 30 ]; then
             log "U5G-Max ($IP) SSH not reachable yet (${SECONDS}s/${_max_wait}s) — retrying in 10s..."
             _last_log=$SECONDS

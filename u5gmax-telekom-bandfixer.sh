@@ -4,6 +4,11 @@
 
 set -euo pipefail
 
+[ "$(id -u)" -eq 0 ] || {
+    printf '\033[0;31m✗ ERROR: Must be run as root.\033[0m\n' >&2
+    exit 1
+}
+
 DATA_DIR="/data/u5gmax-telekom-bandfixer"
 if [ ! -f "$DATA_DIR/lib.sh" ]; then
     printf '\033[0;31m✗ ERROR: %s/lib.sh not found. Run install.sh first.\033[0m\n' "$DATA_DIR" >&2
@@ -11,14 +16,15 @@ if [ ! -f "$DATA_DIR/lib.sh" ]; then
 fi
 # shellcheck source=lib.sh
 source "$DATA_DIR/lib.sh"
+trap 'lib_cleanup_tmp' EXIT INT TERM
 
 BAND_FIX="$DATA_DIR/band-fix.sh"
 
 R='\033[0;31m'; G='\033[0;32m'; Y='\033[1;33m'
 C='\033[0;36m'; W='\033[1;37m'; NC='\033[0m'; BOLD='\033[1m'
 
-die()   { printf "${R}✗ ERROR: %s${NC}\n" "$*" >&2; exit 1; }
-pause() { local _p; read_tty _p $'\nPress Enter to continue...'; }
+die()   { printf '%b✗ ERROR: %s%b\n' "$R" "$*" "$NC" >&2; exit 1; }
+pause() { local _p; read_tty _p $'\nPress Enter to continue...' || true; }
 
 load_config() {
     [ -f "$CONFIG" ] || die "Not installed ($CONFIG missing). Run install.sh first."
@@ -59,17 +65,17 @@ get_last_result() {
     line=$(grep -E "\] (OK:|VERIFIED:|ERROR:|WARNING:)" "$LOG_FILE" | tail -1 || true)
     [ -z "$line" ] && { printf "—"; return; }
     if printf '%s' "$line" | grep -q "OK:"; then
-        printf "${G}✓ Compliant${NC}"
+        printf '%b✓ Compliant%b' "$G" "$NC"
     elif printf '%s' "$line" | grep -q "VERIFIED:"; then
-        printf "${G}✓ Fixed & verified${NC}"
+        printf '%b✓ Fixed & verified%b' "$G" "$NC"
     elif printf '%s' "$line" | grep -q "WARNING: SSH"; then
-        printf "${Y}⚠ Modem offline / SSH error${NC}"
+        printf '%b⚠ Modem offline / SSH error%b' "$Y" "$NC"
     elif printf '%s' "$line" | grep -q "WCDMA"; then
-        printf "${Y}⚠ WCDMA recovery${NC}"
+        printf '%b⚠ WCDMA recovery%b' "$Y" "$NC"
     elif printf '%s' "$line" | grep -q "ERROR:"; then
-        printf "${R}✗ Error — see logs${NC}"
+        printf '%b✗ Error — see logs%b' "$R" "$NC"
     else
-        printf "${Y}⚠ Warning — see logs${NC}"
+        printf '%b⚠ Warning — see logs%b' "$Y" "$NC"
     fi
 }
 
@@ -138,14 +144,17 @@ _weekday_label() {
 }
 
 get_reboot_status() {
-    [ -f "$CONFIG" ] && source "$CONFIG" 2>/dev/null || true
+    if [ -f "$CONFIG" ]; then
+        # shellcheck source=/dev/null
+        source "$CONFIG" 2>/dev/null || true
+    fi
     local _rtime="${REBOOT_TIME:-}" _rsched="${REBOOT_SCHEDULE:-}"
     if [ -z "$_rtime" ] || [ ! -f "$REBOOT_CRON_FILE" ]; then
         printf "not scheduled"
     elif [ "$_rsched" = "weekly" ]; then
-        printf "${Y}⚠ weekly %s %s (%s)${NC}" "$(_weekday_label "${REBOOT_DAYS:-}")" "$_rtime" "$(date +%Z)"
+        printf '%b⚠ weekly %s %s (%s)%b' "$Y" "$(_weekday_label "${REBOOT_DAYS:-}")" "$_rtime" "$(date +%Z)" "$NC"
     else
-        printf "${Y}⚠ %s %s (%s)${NC}" "$_rsched" "$_rtime" "$(date +%Z)"
+        printf '%b⚠ %s %s (%s)%b' "$Y" "$_rsched" "$_rtime" "$(date +%Z)" "$NC"
     fi
 }
 
@@ -158,18 +167,35 @@ refresh_signal_summary() {
     local ip raw _u=""
     SIGNAL_TS=$(date +%s); SIGNAL_OK=0
     if [ -f "$CONFIG" ]; then
-        _u=$(. "$CONFIG" 2>/dev/null; printf '%s' "${SSH_USER:-}")
-        validate_ssh_user "$_u" && SSH_USER="$_u"
+        _u=$(
+            # shellcheck source=/dev/null
+            . "$CONFIG" 2>/dev/null || true
+            printf '%s' "${SSH_USER:-}"
+        )
+        if validate_ssh_user "$_u"; then
+            SSH_USER="$_u"
+        fi
     fi
     ip=$(get_ip)
     if [ -z "$ip" ]; then
         SIGNAL_SUMMARY="${R}modem offline${NC}"
         return 0
     fi
-    raw=$(printf '{"method":"get-radio-status"}\n' | timeout 8 ssh \
+    if [ -z "${SSH_USER:-}" ] || [ ! -f "$SSH_KEY" ] || [ ! -f "$KNOWN_HOSTS" ]; then
+        SIGNAL_SUMMARY="${Y}unavailable${NC}"
+        return 0
+    fi
+    local _sout _serr
+    _sout=$(mktemp "$TMP_DIR/.sig-out-XXXXXX")
+    _serr=$(mktemp "$TMP_DIR/.sig-err-XXXXXX")
+    lib_register_tmp "$_sout" "$_serr"
+    printf '{"method":"get-radio-status"}\n' | _ssh_bg "$_sout" "$_serr" \
         -i "$SSH_KEY" -o BatchMode=yes -o ConnectTimeout=5 \
         -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$KNOWN_HOSTS" \
-        "${SSH_USER}@${ip}" uiwwand-ctl 2>/dev/null) || raw=""
+        "${SSH_USER}@${ip}" uiwwand-ctl || true
+    raw=$(cat "$_sout" 2>/dev/null || true)
+    rm -f "$_sout" "$_serr"
+    lib_unregister_tmp "$_sout" "$_serr"
     if [ -z "$raw" ]; then
         SIGNAL_SUMMARY="${Y}unavailable${NC}"
         return 0
@@ -227,53 +253,57 @@ print_header() {
     db_lbl=$(db_backend_label)
 
     clear
-    printf "${C}"
+    printf '%b' "$C"
     printf '╔════════════════════════════════════════════════════╗\n'
     printf '║       u5gmax-telekom-bandfixer  v%-10s        ║\n' "$VERSION"
     printf '║         Telekom DE Band Fixer — UniFi U5G-Max      ║\n'
     printf '╠════════════════════════════════════════════════════╣\n'
-    printf "${NC}"
-    printf "  ${W}Profile:${NC}      %s\n" "${PROFILE_NAME:-Telekom DE}"
-    printf "  ${W}Database:${NC}     %s\n" "$db_lbl"
-    printf "  ${W}U5G-Max IP:${NC}   %b\n" "$u5g_ip"
-    printf "  ${W}Cron:${NC}         %s\n" "$cron"
-    printf "  ${W}Last run:${NC}     %s\n" "$last_run"
-    printf "  ${W}Result:${NC}       %b\n" "$result"
-    printf "  ${W}Signal/Band:${NC}  %b\n" "$SIGNAL_SUMMARY"
-    printf "  ${W}Reboot:${NC}       %b\n" "$reboot_status"
-    printf "${C}"
+    printf '%b' "$NC"
+    printf '  %bProfile:%b      %s\n' "$W" "$NC" "${PROFILE_NAME:-Telekom DE}"
+    printf '  %bDatabase:%b     %s\n' "$W" "$NC" "$db_lbl"
+    printf '  %bU5G-Max IP:%b   %b\n' "$W" "$NC" "$u5g_ip"
+    printf '  %bCron:%b         %s\n' "$W" "$NC" "$cron"
+    printf '  %bLast run:%b     %s\n' "$W" "$NC" "$last_run"
+    printf '  %bResult:%b       %b\n' "$W" "$NC" "$result"
+    if [ "$SIGNAL_OK" -eq 1 ]; then
+        printf '  %bSignal/Band:%b  %s\n' "$W" "$NC" "$SIGNAL_SUMMARY"
+    else
+        printf '  %bSignal/Band:%b  %b\n' "$W" "$NC" "$SIGNAL_SUMMARY"
+    fi
+    printf '  %bReboot:%b       %b\n' "$W" "$NC" "$reboot_status"
+    printf '%b' "$C"
     printf '╠════════════════════════════════════════════════════╣\n'
-    printf "${NC}"
+    printf '%b' "$NC"
 }
 
 print_menu() {
-    printf "  ${W}1)${NC} Force band check & fix now\n"
-    printf "  ${W}2)${NC} Show current band status\n"
-    printf "  ${W}3)${NC} Switch band profile / Custom band builder\n"
-    printf "  ${W}4)${NC} Show logs\n"
-    printf "  ${W}5)${NC} Reinstall SSH key on U5G-Max\n"
-    printf "  ${W}6)${NC} Schedule modem reboot (once / daily / weekly)\n"
-    printf "  ${W}7)${NC} System diagnostics (DB, SSH, permissions)\n"
-    printf "  ${W}8)${NC} Update scripts from GitHub\n"
-    printf "  ${W}9)${NC} Uninstall\n"
-    printf "  ${W}0)${NC} Exit\n"
-    printf "${C}"
+    printf '  %b1)%b Force band check & fix now\n' "$W" "$NC"
+    printf '  %b2)%b Show current band status\n' "$W" "$NC"
+    printf '  %b3)%b Switch band profile / Custom band builder\n' "$W" "$NC"
+    printf '  %b4)%b Show logs\n' "$W" "$NC"
+    printf '  %b5)%b Reinstall SSH key on U5G-Max\n' "$W" "$NC"
+    printf '  %b6)%b Schedule modem reboot (once / daily / weekly)\n' "$W" "$NC"
+    printf '  %b7)%b System diagnostics (DB, SSH, permissions)\n' "$W" "$NC"
+    printf '  %b8)%b Update scripts from GitHub\n' "$W" "$NC"
+    printf '  %b9)%b Uninstall\n' "$W" "$NC"
+    printf '  %b0)%b Exit\n' "$W" "$NC"
+    printf '%b' "$C"
     printf '╚════════════════════════════════════════════════════╝\n'
-    printf "${NC}"
+    printf '%b' "$NC"
 }
 
 # --- Actions ---
 action_force_check() {
-    printf "\n${Y}Running band check...${NC}\n\n"
+    printf '\n%bRunning band check...%b\n\n' "$Y" "$NC"
     [ -f "$BAND_FIX" ] || die "band-fix.sh not found at $BAND_FIX"
     local _rc=0
     bash "$BAND_FIX" || _rc=$?
     if [ "$_rc" -eq 0 ]; then
-        printf "\n${G}✓ Done.${NC}\n"
+        printf '\n%b✓ Done.%b\n' "$G" "$NC"
     elif [ "$_rc" -eq 2 ]; then
-        printf "\n${Y}⚠ Modem offline or still initializing — retry shortly (see logs).${NC}\n"
+        printf '\n%b⚠ Modem offline or still initializing — retry shortly (see logs).%b\n' "$Y" "$NC"
     else
-        printf "\n${R}✗ Check failed — see logs.${NC}\n"
+        printf '\n%b✗ Check failed — see logs.%b\n' "$R" "$NC"
     fi
     pause
 }
@@ -282,14 +312,14 @@ action_band_status() {
     load_config
     local u5g_ip iccid current
     u5g_ip=$(get_ip)
-    [ -n "$u5g_ip" ] || { printf "\n${R}U5G-Max not found in UniFi database.${NC}\n"; pause; return; }
+    [ -n "$u5g_ip" ] || { printf '\n%bU5G-Max not found in UniFi database.%b\n' "$R" "$NC"; pause; return; }
 
     local -a ssh_opts=(-i "$SSH_KEY" -o BatchMode=yes -o ConnectTimeout=10 -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$KNOWN_HOSTS")
 
-    printf "\n${Y}Querying U5G-Max (%s)...${NC}\n" "$u5g_ip"
+    printf '\n%bQuerying U5G-Max (%s)...%b\n' "$Y" "$u5g_ip" "$NC"
     if ! ssh "${ssh_opts[@]}" "${SSH_USER}@${u5g_ip}" "exit 0" < /dev/null 2>/dev/null; then
-        local _heal
-        read_tty _heal "SSH connection failed — run self-heal via band-fix.sh? [Y/n]: "
+        local _heal=""
+        read_tty _heal "SSH connection failed — run self-heal via band-fix.sh? [Y/n]: " || { pause; return; }
         case "${_heal:-Y}" in
             [Yy]|"") bash "$BAND_FIX" || true ;;
             *) pause; return ;;
@@ -297,7 +327,7 @@ action_band_status() {
         load_config
         u5g_ip=$(get_ip)
         if ! ssh "${ssh_opts[@]}" "${SSH_USER}@${u5g_ip}" "exit 0" < /dev/null 2>/dev/null; then
-            printf "${R}SSH still unreachable.${NC}\n"
+            printf '%bSSH still unreachable.%b\n' "$R" "$NC"
             pause; return
         fi
     fi
@@ -309,14 +339,14 @@ action_band_status() {
     if [ -z "$iccid" ] && [ -f "$ICCID_CACHE_FILE" ]; then
         iccid=$(strip_nonprintable "$(cat "$ICCID_CACHE_FILE" 2>/dev/null || true)")
     fi
-    validate_iccid "$iccid" || { printf "${R}Could not read ICCID.${NC}\n"; pause; return; }
+    validate_iccid "$iccid" || { printf '%bCould not read ICCID.%b\n' "$R" "$NC"; pause; return; }
 
     current=$(printf '{"method":"get-radio-pref","params":{"iccid":"%s"}}\n' "$iccid" \
         | ssh "${ssh_opts[@]}" "${SSH_USER}@${u5g_ip}" "uiwwand-ctl" 2>/dev/null) || \
-        { printf "${R}Could not read band config from modem.${NC}\n"; pause; return; }
+        { printf '%bCould not read band config from modem.%b\n' "$R" "$NC"; pause; return; }
 
-    printf "\n${W}Profile:${NC} %s\n" "$PROFILE_NAME"
-    printf "${W}ICCID:${NC}   %s\n\n" "$iccid"
+    printf '\n%bProfile:%b %s\n' "$W" "$NC" "$PROFILE_NAME"
+    printf '%bICCID:%b   %s\n\n' "$W" "$NC" "$iccid"
 
     local _pyrc=0
     printf '%s' "$current" | python3 -c '
@@ -374,10 +404,10 @@ sys.exit(0 if ok else 1)
 ' "$REQUIRED_MODE" "$LTE_REQUIRED" "$NR5G_SA_REQUIRED" "$NR5G_NSA_REQUIRED" || _pyrc=$?
 
     if [ "$_pyrc" -ne 0 ]; then
-        local _confirm
-        read_tty _confirm "  Non-compliant bands detected. Apply '${PROFILE_NAME}' fix now? [Y/n]: "
+        local _confirm=""
+        read_tty _confirm "  Non-compliant bands detected. Apply '${PROFILE_NAME}' fix now? [Y/n]: " || { pause; return; }
         case "${_confirm:-Y}" in
-            [Yy]|"") bash "$BAND_FIX" && printf "\n${G}✓ Fix applied.${NC}\n" || printf "\n${R}✗ Fix failed — see logs.${NC}\n" ;;
+            [Yy]|"") bash "$BAND_FIX" && printf '\n%b✓ Fix applied.%b\n' "$G" "$NC" || printf '\n%b✗ Fix failed — see logs.%b\n' "$R" "$NC" ;;
             *) printf "Skipped.\n" ;;
         esac
     fi
@@ -388,69 +418,77 @@ _write_profile_to_config() {
     ensure_tmp_dir
     local _tmp
     _tmp=$(mktemp "$TMP_DIR/.prof-XXXXXX")
+    lib_register_tmp "$_tmp"
     chmod 600 "$_tmp"
     grep -vE '^(PROFILE|PROFILE_NAME|REQUIRED_MODE|LTE_REQUIRED|NR5G_SA_REQUIRED|NR5G_NSA_REQUIRED|CUSTOM_LTE|CUSTOM_NR5G_SA|CUSTOM_NR5G_NSA)=' "$CONFIG" > "$_tmp" || true
-    printf 'PROFILE=%s\n' "$(shell_quote "$PROFILE")" >> "$_tmp"
-    if [ "$PROFILE" = "custom" ]; then
-        printf 'CUSTOM_LTE=%s\n' "$(shell_quote "$CUSTOM_LTE")" >> "$_tmp"
-        printf 'CUSTOM_NR5G_SA=%s\n' "$(shell_quote "$CUSTOM_NR5G_SA")" >> "$_tmp"
-        printf 'CUSTOM_NR5G_NSA=%s\n' "$(shell_quote "$CUSTOM_NR5G_NSA")" >> "$_tmp"
-    fi
+    {
+        printf 'PROFILE=%s\n' "$(shell_quote "$PROFILE")"
+        if [ "$PROFILE" = "custom" ]; then
+            printf 'CUSTOM_LTE=%s\n' "$(shell_quote "$CUSTOM_LTE")"
+            printf 'CUSTOM_NR5G_SA=%s\n' "$(shell_quote "$CUSTOM_NR5G_SA")"
+            printf 'CUSTOM_NR5G_NSA=%s\n' "$(shell_quote "$CUSTOM_NR5G_NSA")"
+        fi
+    } >> "$_tmp"
     chmod 600 "$_tmp"
     mv "$_tmp" "$CONFIG"
     chmod 600 "$CONFIG"
+    lib_unregister_tmp "$_tmp"
 }
 
 action_switch_profile() {
     load_config
-    printf "\n${Y}Switch band profile${NC}\n\n"
-    printf "  ${W}1)${NC} Telekom DE (Recommended — Block n28)     — LTE B1/3/7/8/20/32, 5G n1/78\n"
-    printf "  ${W}2)${NC} Telekom DE (Mid/High-Only)               — LTE B1/3/7/32,      5G n1/78\n"
-    printf "  ${W}3)${NC} Telekom DE (4CA LTE-Only)                — LTE B1/3/7/8/20/32, 5G off (mode=lte)\n"
-    printf "  ${W}4)${NC} Telekom DE (All Bands + 3G Lock)         — LTE B1/3/7/8/20/32, 5G n1/28/78\n"
-    printf "  ${W}5)${NC} Custom (Interactive Band Builder)        — Pick your own LTE & 5G bands\n"
-    printf "  ${W}0)${NC} Cancel\n"
-    printf "\n  Current: ${W}%s${NC}\n\n" "$PROFILE_NAME"
-    local _PCHOICE
-    read_tty _PCHOICE "  Choose: "
+    printf '\n%bSwitch band profile%b\n\n' "$Y" "$NC"
+    printf '  %b1)%b Telekom DE (Recommended — Block n28)     — LTE B1/3/7/8/20/32, 5G n1/78\n' "$W" "$NC"
+    printf '  %b2)%b Telekom DE (Mid/High-Only)               — LTE B1/3/7/32,      5G n1/78\n' "$W" "$NC"
+    printf '  %b3)%b Telekom DE (4CA LTE-Only)                — LTE B1/3/7/8/20/32, 5G off (mode=lte)\n' "$W" "$NC"
+    printf '  %b4)%b Telekom DE (All Bands + 3G Lock)         — LTE B1/3/7/8/20/32, 5G n1/28/78\n' "$W" "$NC"
+    printf '  %b5)%b Custom (Interactive Band Builder)        — Pick your own LTE & 5G bands\n' "$W" "$NC"
+    printf '  %b0)%b Cancel\n' "$W" "$NC"
+    printf '\n  Current: %b%s%b\n\n' "$W" "$PROFILE_NAME" "$NC"
+    local _PCHOICE=""
+    read_tty _PCHOICE "  Choose: " || return
 
     case "$_PCHOICE" in
         1) PROFILE="telekom";         resolve_band_profile ;;
         2) PROFILE="telekom_high";    resolve_band_profile ;;
         3) PROFILE="telekom_lte_4ca"; resolve_band_profile ;;
         4) PROFILE="telekom_all";     resolve_band_profile ;;
-        5) prompt_custom_bands ;;
+        5) prompt_custom_bands || return ;;
         0) return ;;
-        *) printf "${R}Invalid choice.${NC}\n"; pause; return ;;
+        *) printf '%bInvalid choice.%b\n' "$R" "$NC"; pause; return ;;
     esac
 
     _write_profile_to_config
 
-    printf "\n${G}✓ Profile switched to: %s${NC}\n" "$PROFILE_NAME"
-    printf "  Radio mode:     ${W}%s${NC}\n" "$REQUIRED_MODE"
-    printf "  LTE bands:      ${W}%s${NC}\n" "$LTE_REQUIRED"
-    printf "  NR5G SA bands:  ${W}%s${NC}\n" "${NR5G_SA_REQUIRED:-(none)}"
-    printf "  NR5G NSA bands: ${W}%s${NC}\n" "${NR5G_NSA_REQUIRED:-(none)}"
-    local _run
-    read_tty _run "  Apply band fix now? [Y/n]: "
+    printf '\n%b✓ Profile switched to: %s%b\n' "$G" "$PROFILE_NAME" "$NC"
+    printf '  Radio mode:     %b%s%b\n' "$W" "$REQUIRED_MODE" "$NC"
+    printf '  LTE bands:      %b%s%b\n' "$W" "$LTE_REQUIRED" "$NC"
+    printf '  NR5G SA bands:  %b%s%b\n' "$W" "${NR5G_SA_REQUIRED:-(none)}" "$NC"
+    printf '  NR5G NSA bands: %b%s%b\n' "$W" "${NR5G_NSA_REQUIRED:-(none)}" "$NC"
+    local _run=""
+    read_tty _run "  Apply band fix now? [Y/n]: " || return
     case "${_run:-Y}" in
         [Yy]|"") action_force_check ;;
     esac
 }
 
 action_show_logs() {
-    printf "\n${Y}Last 50 lines of %s:${NC}\n\n" "$LOG_FILE"
+    printf '\n%bLast 50 lines of %s:%b\n\n' "$Y" "$LOG_FILE" "$NC"
     if [ -f "$LOG_FILE" ]; then
         tail -n 50 "$LOG_FILE"
+        printf "\n"
+        local _follow=""
+        read_tty _follow "Follow log live? [y/N]: " || return
+        if [[ "$_follow" =~ ^[Yy]$ ]]; then
+            printf '%bPress Ctrl+C to stop.%b\n\n' "$Y" "$NC"
+            (
+                trap 'exit 0' INT
+                tail -f "$LOG_FILE"
+            ) || true
+        fi
     else
         printf "(no log file yet)\n"
-    fi
-    printf "\n"
-    local _follow
-    read_tty _follow "Follow log live? [y/N]: "
-    if [[ "$_follow" =~ ^[Yy]$ ]]; then
-        printf "${Y}Press Ctrl+C to stop.${NC}\n\n"
-        tail -f "$LOG_FILE"
+        pause
     fi
 }
 
@@ -458,32 +496,36 @@ action_reinstall_key() {
     load_config
     local u5g_ip ssh_user ssh_pass
     u5g_ip=$(db_get_u5g_ip 2>/dev/null) || u5g_ip=""
-    validate_ip "$u5g_ip" || { printf "\n${R}U5G-Max not found in UniFi DB.${NC}\n"; pause; return; }
+    validate_ip "$u5g_ip" || { printf '\n%bU5G-Max not found in UniFi DB.%b\n' "$R" "$NC"; pause; return; }
 
-    printf "\n${Y}Reinstalling SSH key on U5G-Max (%s)...${NC}\n" "$u5g_ip"
+    printf '\n%bReinstalling SSH key on U5G-Max (%s)...%b\n' "$Y" "$u5g_ip" "$NC"
     ssh_user=$(db_get_ssh_user 2>/dev/null) || ssh_user=""
     ssh_pass=$(db_get_ssh_pass 2>/dev/null) || ssh_pass=""
     [ -n "$ssh_user" ] && validate_ssh_user "$ssh_user" && SSH_USER="$ssh_user" && config_set_kv "SSH_USER" "$SSH_USER"
     [ -n "$ssh_pass" ] && SSH_PASS="$ssh_pass" && config_set_kv "SSH_PASS" "$SSH_PASS"
-    [ -n "${SSH_PASS:-}" ] || { printf "${R}Could not read SSH password from UniFi DB.${NC}\n"; pause; return; }
+    [ -n "${SSH_PASS:-}" ] || { printf '%bCould not read SSH password from UniFi DB.%b\n' "$R" "$NC"; pause; return; }
 
     ensure_tmp_dir
     local _kh _pk_err=""
     _kh=$(mktemp "$TMP_DIR/.cli-kh-XXXXXX")
+    lib_register_tmp "$_kh"
     if ! _keyscan_bg "$u5g_ip" "$_kh"; then
         rm -f "$_kh"
-        printf "${R}Host key scan failed (modem offline?).${NC}\n"
+        lib_unregister_tmp "$_kh"
+        printf '%bHost key scan failed (modem offline?).%b\n' "$R" "$NC"
         pause; return
     fi
     chmod 600 "$_kh"
     mv "$_kh" "$KNOWN_HOSTS"
     chmod 600 "$KNOWN_HOSTS"
+    lib_unregister_tmp "$_kh"
 
     if modem_install_pubkey "$SSH_USER" "$u5g_ip" "$SSH_PASS" _pk_err; then
-        printf "${G}✓ SSH key reinstalled successfully.${NC}\n"
+        printf '%b✓ SSH key reinstalled successfully.%b\n' "$G" "$NC"
         printf '%s\n' "$u5g_ip" | config_write_atomic "$LAST_IP_FILE"
     else
-        printf "${R}✗ Failed${_pk_err:+ ($_pk_err)} — check connectivity and SSH credentials.${NC}\n"
+        printf '%b✗ Failed%s — check connectivity and SSH credentials.%b\n' \
+            "$R" "${_pk_err:+ ($_pk_err)}" "$NC"
     fi
     pause
 }
@@ -503,12 +545,12 @@ action_schedule_reboot() {
         printf "  2) Change time\n"
         printf "  3) Change schedule type\n"
         printf "  0) Back\n\n"
-        read_tty _sub "  Choose: "
+        read_tty _sub "  Choose: " || return
         case "$_sub" in
             1)
                 rm -f "$REBOOT_CRON_FILE"
                 config_del_prefix "REBOOT_"
-                printf "\n${G}✓ Scheduled reboot cancelled.${NC}\n"
+                printf '\n%b✓ Scheduled reboot cancelled.%b\n' "$G" "$NC"
                 pause; return ;;
             2)
                 _rsched="${REBOOT_SCHEDULE:-once}"
@@ -516,7 +558,7 @@ action_schedule_reboot() {
             3)
                 _rtime="$REBOOT_TIME" ;;
             0) return ;;
-            *) printf "\n${R}Invalid choice.${NC}\n"; pause; return ;;
+            *) printf '\n%bInvalid choice.%b\n' "$R" "$NC"; pause; return ;;
         esac
     fi
 
@@ -526,14 +568,14 @@ action_schedule_reboot() {
         printf "  2) Daily  — reboot every 24h at this time\n"
         printf "  3) Weekly — reboot on selected day(s) every week\n"
         printf "  0) Cancel\n\n"
-        local _tchoice
-        read_tty _tchoice "  Choose: "
+        local _tchoice=""
+        read_tty _tchoice "  Choose: " || return
         case "$_tchoice" in
             1) _rsched="once" ;;
             2) _rsched="daily" ;;
             3) _rsched="weekly" ;;
             0) return ;;
-            *) printf "\n${R}Invalid choice.${NC}\n"; pause; return ;;
+            *) printf '\n%bInvalid choice.%b\n' "$R" "$NC"; pause; return ;;
         esac
     fi
 
@@ -541,10 +583,10 @@ action_schedule_reboot() {
         printf "\n  Select day(s), comma-separated (e.g. 7 or 1,4):\n"
         printf "    1) Monday   2) Tuesday  3) Wednesday  4) Thursday\n"
         printf "    5) Friday   6) Saturday 7) Sunday\n\n"
-        local _dinput
-        read_tty _dinput "  Days: "
+        local _dinput=""
+        read_tty _dinput "  Days: " || return
         if ! _rdays=$(_parse_weekdays "$_dinput"); then
-            printf "\n${R}Invalid day selection (use numbers 1-7, comma-separated).${NC}\n"
+            printf '\n%bInvalid day selection (use numbers 1-7, comma-separated).%b\n' "$R" "$NC"
             pause; return
         fi
     elif [ "$_rsched" != "weekly" ]; then
@@ -553,10 +595,10 @@ action_schedule_reboot() {
 
     if [ -z "$_rtime" ]; then
         printf "\n  Current system time: %s\n" "$(date '+%H:%M %Z')"
-        read_tty _rtime "  Reboot time (HH:MM, $_tz): "
+        read_tty _rtime "  Reboot time (HH:MM, $_tz): " || return
         case "$_rtime" in [0-9]:*) _rtime="0$_rtime" ;; esac
-        if ! printf '%s' "$_rtime" | grep -qE '^([01][0-9]|2[0-3]):[0-5][0-9]$'; then
-            printf "\n${R}Invalid time format (use HH:MM, e.g. 04:00).${NC}\n"
+        if ! validate_reboot_time "$_rtime"; then
+            printf '\n%bInvalid time format (use HH:MM, e.g. 04:00).%b\n' "$R" "$NC"
             pause; return
         fi
     fi
@@ -580,23 +622,22 @@ action_schedule_reboot() {
             _d=$(date -d "+1 day" +%d); _mo=$(date -d "+1 day" +%m); _lbl="tomorrow"
         fi
         printf 'SHELL=/bin/bash\nPATH=/usr/local/sbin:/usr/local/bin:/sbin:/bin:/usr/sbin:/usr/bin\n%s %s %s %s * root %s/reboot-modem.sh >> %s 2>&1\n' \
-            "$_m" "$_h" "$_d" "$_mo" "$DATA_DIR" "$LOG_FILE" > "$REBOOT_CRON_FILE"
-        printf "\n${G}✓ Reboot scheduled: %s %s (%s) — once${NC}\n" "$_lbl" "$_rtime" "$_tz"
+            "$_m" "$_h" "$_d" "$_mo" "$DATA_DIR" "$LOG_FILE" | write_cron_atomic "$REBOOT_CRON_FILE"
+        printf '\n%b✓ Reboot scheduled: %s %s (%s) — once%b\n' "$G" "$_lbl" "$_rtime" "$_tz" "$NC"
     elif [ "$_rsched" = "weekly" ]; then
         printf 'SHELL=/bin/bash\nPATH=/usr/local/sbin:/usr/local/bin:/sbin:/bin:/usr/sbin:/usr/bin\n%s %s * * %s root %s/reboot-modem.sh >> %s 2>&1\n' \
-            "$_m" "$_h" "$_rdays" "$DATA_DIR" "$LOG_FILE" > "$REBOOT_CRON_FILE"
-        printf "\n${G}✓ Reboot scheduled: weekly %s %s (%s)${NC}\n" "$(_weekday_label "$_rdays")" "$_rtime" "$_tz"
+            "$_m" "$_h" "$_rdays" "$DATA_DIR" "$LOG_FILE" | write_cron_atomic "$REBOOT_CRON_FILE"
+        printf '\n%b✓ Reboot scheduled: weekly %s %s (%s)%b\n' "$G" "$(_weekday_label "$_rdays")" "$_rtime" "$_tz" "$NC"
     else
         printf 'SHELL=/bin/bash\nPATH=/usr/local/sbin:/usr/local/bin:/sbin:/bin:/usr/sbin:/usr/bin\n%s %s * * * root %s/reboot-modem.sh >> %s 2>&1\n' \
-            "$_m" "$_h" "$DATA_DIR" "$LOG_FILE" > "$REBOOT_CRON_FILE"
-        printf "\n${G}✓ Reboot scheduled: daily %s (%s)${NC}\n" "$_rtime" "$_tz"
+            "$_m" "$_h" "$DATA_DIR" "$LOG_FILE" | write_cron_atomic "$REBOOT_CRON_FILE"
+        printf '\n%b✓ Reboot scheduled: daily %s (%s)%b\n' "$G" "$_rtime" "$_tz" "$NC"
     fi
-    chmod 644 "$REBOOT_CRON_FILE"
     pause
 }
 
 action_diagnostics() {
-    printf "\n${Y}=== System Diagnostics ===${NC}\n\n"
+    printf '\n%b=== System Diagnostics ===%b\n\n' "$Y" "$NC"
     _DETECTED_DB=""
     local _db _ip _model _user _en _cfg_perm
     _db=$(db_backend_label)
@@ -617,52 +658,74 @@ action_diagnostics() {
     if validate_ip "$_ip" && [ -f "$SSH_KEY" ] && [ -f "$KNOWN_HOSTS" ] && [ -n "${SSH_USER:-}" ]; then
         if ssh -i "$SSH_KEY" -o BatchMode=yes -o ConnectTimeout=5 -o StrictHostKeyChecking=yes \
                -o "UserKnownHostsFile=$KNOWN_HOSTS" "${SSH_USER}@${_ip}" "exit 0" < /dev/null 2>/dev/null; then
-            printf "  SSH test:       ${G}✓ OK${NC}\n"
+            printf '  SSH test:       %b✓ OK%b\n' "$G" "$NC"
         else
-            printf "  SSH test:       ${R}✗ failed${NC}\n"
+            printf '  SSH test:       %b✗ failed%b\n' "$R" "$NC"
         fi
     fi
     pause
 }
 
 action_update() {
-    printf "\n${Y}Updating scripts from %s ...${NC}\n\n" "$REPO_RAW_BASE"
+    printf '\n%bUpdating scripts from %s ...%b\n\n' "$Y" "$REPO_RAW_BASE" "$NC"
     if ! command -v curl >/dev/null 2>&1; then
-        printf "${R}curl not available.${NC}\n"; pause; return
+        printf '%bcurl not available.%b\n' "$R" "$NC"; pause; return
     fi
 
+    ensure_tmp_dir
+    local _stage
+    _stage=$(mktemp -d "$TMP_DIR/.upd-XXXXXX")
+    lib_register_tmp "$_stage"
+
     local _ok=0 _fail=0 _f
-    for _f in lib.sh band-fix.sh on-boot.sh reboot-modem.sh uninstall.sh u5gmax-telekom-bandfixer.sh; do
-        if download_verified_script "${REPO_RAW_BASE}/${_f}" "${DATA_DIR}/${_f}" 755; then
-            printf "  ${G}✓${NC} %s/%s\n" "$DATA_DIR" "$_f"
+    local -a _files=(lib.sh band-fix.sh on-boot.sh reboot-modem.sh uninstall.sh u5gmax-telekom-bandfixer.sh)
+    for _f in "${_files[@]}"; do
+        if download_verified_script "${REPO_RAW_BASE}/${_f}" "${_stage}/${_f}" 755; then
+            printf '  %b✓%b %s (verified)\n' "$G" "$NC" "$_f"
             _ok=$((_ok + 1))
         else
-            printf "  ${R}✗${NC} %s/%s (download or syntax check failed)\n" "$DATA_DIR" "$_f"
+            printf '  %b✗%b %s (download or syntax check failed)\n' "$R" "$NC" "$_f"
             _fail=$((_fail + 1))
         fi
     done
 
     if [ "$_fail" -eq 0 ]; then
-        cp "${DATA_DIR}/u5gmax-telekom-bandfixer.sh" "$CLI_DEST"
+        for _f in "${_files[@]}"; do
+            mv "${_stage}/${_f}" "${DATA_DIR}/${_f}"
+            chmod 755 "${DATA_DIR}/${_f}"
+        done
+        mkdir -p "$(dirname "$CLI_DEST")"
+        local _cli_tmp
+        _cli_tmp=$(mktemp "$TMP_DIR/.cli-XXXXXX")
+        lib_register_tmp "$_cli_tmp"
+        cp "${DATA_DIR}/u5gmax-telekom-bandfixer.sh" "$_cli_tmp"
+        chmod 755 "$_cli_tmp"
+        mv "$_cli_tmp" "$CLI_DEST"
         chmod 755 "$CLI_DEST"
-        printf "  ${G}✓${NC} %s\n" "$CLI_DEST"
+        lib_unregister_tmp "$_cli_tmp"
+        rm -rf -- "${_stage:?}"
+        lib_unregister_tmp "$_stage"
+
+        printf '  %b✓%b %s\n' "$G" "$NC" "$CLI_DEST"
         if [ -f "$CRON_FILE" ] && grep -qE "^5 \* \* \* \* root ${DATA_DIR}/band-fix\.sh" "$CRON_FILE" 2>/dev/null; then
             write_main_cron
-            printf "  ${G}✓${NC} %s (migrated to every 5 min)\n" "$CRON_FILE"
+            printf '  %b✓%b %s (migrated to every 5 min)\n' "$G" "$NC" "$CRON_FILE"
         fi
-        printf "\n${G}✓ All %d scripts updated successfully.${NC}\n" "$_ok"
+        printf '\n%b✓ All %d scripts updated successfully.%b\n' "$G" "$_ok" "$NC"
         exit 0
     else
-        printf "\n${Y}⚠ %d updated, %d failed — existing files were kept intact.${NC}\n" "$_ok" "$_fail"
+        rm -rf -- "${_stage:?}"
+        lib_unregister_tmp "$_stage"
+        printf '\n%b⚠ %d downloaded, %d failed — existing files were kept intact.%b\n' "$Y" "$_ok" "$_fail" "$NC"
         pause
     fi
 }
 
 action_uninstall() {
-    printf "\n${R}${BOLD}WARNING: This will completely remove %s.${NC}\n" "$APP_NAME"
+    printf '\n%b%bWARNING: This will completely remove %s.%b\n' "$R" "$BOLD" "$APP_NAME" "$NC"
     printf "The U5G-Max will revert to default bands on its next reboot.\n\n"
-    local _confirm
-    read_tty _confirm "Type 'yes' to confirm: "
+    local _confirm=""
+    read_tty _confirm "Type 'yes' to confirm: " || { printf "Cancelled.\n"; pause; return; }
     [ "$_confirm" = "yes" ] || { printf "Cancelled.\n"; pause; return; }
 
     local _uninst="$DATA_DIR/uninstall.sh"
@@ -670,7 +733,7 @@ action_uninstall() {
         bash "$_uninst"
         exit 0
     else
-        printf "${R}uninstall.sh not found at %s${NC}\n" "$_uninst"
+        printf '%buninstall.sh not found at %s%b\n' "$R" "$_uninst" "$NC"
         pause
     fi
 }
@@ -697,12 +760,16 @@ if [ $# -gt 0 ]; then
 fi
 
 # --- Interactive main loop ---
+CHOICE=""
 refresh_signal_summary
 while true; do
     maybe_refresh_signal
     print_header
     print_menu
-    read_tty CHOICE $'\n  Choose: '
+    if ! read_tty CHOICE $'\n  Choose: '; then
+        printf '\n'
+        exit 0
+    fi
 
     case "$CHOICE" in
         1) action_force_check; refresh_signal_summary ;;
@@ -715,6 +782,6 @@ while true; do
         8) action_update ;;
         9) action_uninstall ;;
         0) clear; exit 0 ;;
-        *) printf "\n${R}Invalid choice.${NC}\n"; sleep 1 ;;
+        *) printf '\n%bInvalid choice.%b\n' "$R" "$NC"; sleep 1 ;;
     esac
 done

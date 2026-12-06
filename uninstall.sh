@@ -14,6 +14,13 @@ CONFIG="$DATA_DIR/config"
 
 [ "$(id -u)" -eq 0 ] || { echo "Must be run as root." >&2; exit 1; }
 
+cleanup_uninstaller() {
+    if [ "$(type -t lib_cleanup_tmp)" = "function" ]; then
+        lib_cleanup_tmp
+    fi
+}
+trap cleanup_uninstaller EXIT INT TERM
+
 echo "=== ${APP_NAME} uninstaller ==="
 echo ""
 
@@ -31,38 +38,66 @@ if [ -f "$DATA_DIR/lib.sh" ] && [ -f "$CONFIG" ] && [ -f "$SSH_KEY" ] && [ -f "$
 
     if validate_ip "$U5G_IP" && validate_ssh_user "${SSH_USER:-}"; then
         echo "Removing SSH key from U5G-Max ($U5G_IP)..."
-        PUB_KEY=$(awk '{print $1, $2}' "${SSH_KEY}.pub" 2>/dev/null) || PUB_KEY=""
+        PUB_KEY=$(awk 'NF>=2 {print $1, $2; exit}' "${SSH_KEY}.pub" 2>/dev/null) || PUB_KEY=""
         if [ -n "$PUB_KEY" ]; then
-            _TMP=$(mktemp /tmp/.u5g-uninstall-XXXXXX)
-            chmod 600 "$_TMP"
-            printf '%s\n' "$PUB_KEY" > "$_TMP"
+            ensure_tmp_dir
+            _un_out=$(mktemp "$TMP_DIR/.un-out-XXXXXX")
+            _un_err=$(mktemp "$TMP_DIR/.un-err-XXXXXX")
+            lib_register_tmp "$_un_out" "$_un_err"
+            # shellcheck disable=SC2016
             _rm_cmd='
                 KEY=$(cat)
+                [ -n "$KEY" ] || exit 1
                 for f in "$HOME/.ssh/authorized_keys" /etc/dropbear/authorized_keys; do
                     if [ -f "$f" ]; then
-                        grep -vxF "$KEY" "$f" > "${f}.tmp" || true
-                        chmod 600 "${f}.tmp"
-                        mv "${f}.tmp" "$f"
+                        tmp="${f}.tmp.$$"
+                        if grep -vF -- "$KEY" "$f" > "$tmp"; then
+                            :
+                        else
+                            rc=$?
+                            if [ "$rc" -ne 1 ]; then
+                                rm -f "$tmp"
+                                exit "$rc"
+                            fi
+                        fi
+                        chmod 600 "$tmp"
+                        mv "$tmp" "$f"
                     fi
                 done
             '
-            ssh -i "$SSH_KEY" \
+            if printf '%s\n' "$PUB_KEY" | _ssh_bg "$_un_out" "$_un_err" \
+                -i "$SSH_KEY" \
                 -o BatchMode=yes \
                 -o ConnectTimeout=10 \
                 -o StrictHostKeyChecking=yes \
                 -o "UserKnownHostsFile=$KNOWN_HOSTS" \
-                "${SSH_USER}@${U5G_IP}" "$_rm_cmd" \
-                < "$_TMP" 2>/dev/null && echo "SSH key removed from U5G-Max" || \
+                "${SSH_USER}@${U5G_IP}" "$_rm_cmd"; then
+                echo "SSH key removed from U5G-Max"
+            else
                 echo "Warning: could not remove key from U5G-Max (modem offline?)"
-            rm -f "$_TMP"
+            fi
+            rm -f "$_un_out" "$_un_err"
+            lib_unregister_tmp "$_un_out" "$_un_err"
         fi
     fi
 fi
 
-[ -f "$CRON_FILE" ]        && rm -f "$CRON_FILE"        && echo "Removed cron job: $CRON_FILE"
-[ -f "$REBOOT_CRON_FILE" ] && rm -f "$REBOOT_CRON_FILE" && echo "Removed reboot cron job: $REBOOT_CRON_FILE"
-[ -f "$CLI_DEST" ]         && rm -f "$CLI_DEST"         && echo "Removed CLI binary: $CLI_DEST"
-[ -d "$DATA_DIR" ]         && rm -rf "$DATA_DIR"        && echo "Removed data directory: $DATA_DIR"
+if [ -f "$CRON_FILE" ]; then
+    rm -f -- "$CRON_FILE"
+    echo "Removed cron job: $CRON_FILE"
+fi
+if [ -f "$REBOOT_CRON_FILE" ]; then
+    rm -f -- "$REBOOT_CRON_FILE"
+    echo "Removed reboot cron job: $REBOOT_CRON_FILE"
+fi
+if [ -f "$CLI_DEST" ]; then
+    rm -f -- "$CLI_DEST"
+    echo "Removed CLI binary: $CLI_DEST"
+fi
+if [ -d "$DATA_DIR" ]; then
+    rm -rf -- "${DATA_DIR:?}"
+    echo "Removed data directory: $DATA_DIR"
+fi
 
 echo ""
 echo "Done. ${APP_NAME} has been completely removed."

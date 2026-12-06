@@ -55,7 +55,6 @@ All persistent files live on the UCG/UDM under `/data/u5gmax-telekom-bandfixer/`
 ```
 UCG/UDM (/data/u5gmax-telekom-bandfixer/ — persistent)
 ├── lib.sh                        Shared DB layer (PostgreSQL + MongoDB), profiles, custom builder, atomic config
-├── install.sh                    One-time setup (local or via curl | bash)
 ├── band-fix.sh                   Core enforcement engine (runs every 5 min via cron)
 ├── on-boot.sh                    Boot persistence & firmware-update self-restore (@reboot cron)
 ├── reboot-modem.sh               Scheduled modem reboot with post-reboot recovery
