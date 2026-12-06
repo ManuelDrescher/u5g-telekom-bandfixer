@@ -1,5 +1,3 @@
-<p align="center"><img src="assets/B3_n28.png></p>
-
 # u5gmax-telekom-bandfixer
 
 > [!IMPORTANT]
