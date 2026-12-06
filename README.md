@@ -1,3 +1,16 @@
+<table>
+  <tr>
+    <td align="center" width="50%">
+      <img src="assets/B3_n28.png" alt="4G/LTE B3 anchor with 5G n28" width="100%"><br>
+      <sub><b>4G/LTE B3 anchor with 5G n28</b></sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="assets/B3_n1_lock.png" alt="4G/LTE B3 anchor with 5G n1 forced" width="100%"><br>
+      <sub><b>4G/LTE B3 anchor with 5G n1 forced</b></sub>
+    </td>
+  </tr>
+</table>
+
 # u5gmax-telekom-bandfixer
 
 > [!IMPORTANT]
@@ -126,10 +139,6 @@ How quickly your band profile is re-applied once the hardware has finished booti
 ### Option 1: Direct one-line install from GitHub (recommended)
 
 SSH into your UCG/UDM as `root` and run:
-
-> [!NOTE]
-> *When running the script, the `Checking UniFi database...` or other operation steps **may take a moment**.*
-> ***Please be patient and wait for every step to finish!***
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/ManuelDrescher/u5g-telekom-bandfixer/main/install.sh | bash
