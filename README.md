@@ -50,7 +50,7 @@ Enforcing band preferences manually on the U5G-Max is not enough because:
 ## Telekom DE Band Profiles & Custom Band Builder
 
 Four Telekom-specific presets and an interactive custom band builder are built in (five options in total), and you can switch or customize them at any time via `u5gmax-telekom-bandfixer profile`:
-> Keep in mind that Deutsche Telekom and many other carriers have deactivated DSS and migrated 4G/LTE `B1` to 5G `n1`, so `B1` on 4G/LTE may no longer be available on your cell tower.
+> Keep in mind that Deutsche Telekom and many other carriers have deactivated Dynamic Spectrum Sharing (DSS) and migrated 4G/LTE `B1` completely to 5G `n1`, so `B1` on 4G/LTE may no longer be available on your cell tower.
 
 | # | Profile | LTE (`lte_band`) | 5G SA (`nr5g_sa_band`) | 5G NSA (`nr5g_nsa_band`) | Best For |
 | :- | :--- | :--- | :--- | :--- | :--- |
