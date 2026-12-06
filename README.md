@@ -66,7 +66,7 @@ Four Telekom-specific presets and an interactive custom band builder are built i
 >
 > To force the significantly faster 5G **`n1`** band, use **Option 5 — Custom (Interactive Band Builder)**:
 > 1. Explicitly **deselect LTE Band 1 (`B1`)** in the 4G/LTE band selection.
-> 2. Enable **`n1`** in the 5G NR band selection.
+> 2. Ensure that **`n1`** is enabled in the 5G NR band selection.
 >
 > With this configuration, the U5G-Max will switch to and use the significantly faster 5G **`n1`** band.
 >
