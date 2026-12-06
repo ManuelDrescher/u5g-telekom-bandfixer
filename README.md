@@ -1,6 +1,6 @@
 <p align="center">
   <img src="assets/B3_n28.png" alt="4G/LTE B3 anchor with 5G n28" width="48%">
-  <img src="assets/DEIN_ZWEITES_BILD.png" alt="4G/LTE B3 anchor with 5G n1 forced" width="48%">
+  <img src="assets/B3_n1_lock.png" alt="4G/LTE B3 anchor with 5G n1 forced" width="48%">
 </p>
 
 
