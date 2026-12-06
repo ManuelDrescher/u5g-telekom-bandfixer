@@ -62,7 +62,7 @@ Four Telekom-specific presets and an interactive custom band builder are built i
 > [!IMPORTANT]
 > **Towers with 5G `n1` + `n28` only (following the May 2026 LTE Band 1 → 5G `n1` migration mentioned above):**
 >
-> If your connected cell tower **only** provides **`n1`** and **`n28`** on 5G (alongside 4G/LTE), the U5G-Max may lock onto **`n28`**, apparently due to missing modem profile logic, and will not use **`n1`** at all.
+> If your connected cell tower **<ins>only</ins>** provides **`n1`** and **`n28`** on 5G (alongside 4G/LTE), the U5G-Max may lock onto **`n28`**, apparently due to missing modem profile logic, and will not use **`n1`** at all.
 >
 > To force the significantly faster 5G **`n1`** band, use **Option 5 — Custom (Interactive Band Builder)**:
 > 1. Explicitly **deselect LTE Band 1 (`B1`)** in the 4G/LTE band selection.
@@ -72,32 +72,7 @@ Four Telekom-specific presets and an interactive custom band builder are built i
 
 ---
 
-## What It Does & How the Scripts Work Together
-
-All persistent files live on the UCG/UDM under `/data/u5gmax-telekom-bandfixer/`. Rather than installing anything permanently on the modem, the UCG/UDM monitors and configures the U5G-Max over SSH via `uiwwand-ctl`.
-
-```
-UCG/UDM (/data/u5gmax-telekom-bandfixer/ — persistent)
-├── lib.sh                        Shared DB layer (PostgreSQL + MongoDB), profiles, custom builder, atomic config
-├── band-fix.sh                   Core enforcement engine (runs every 5 min via cron)
-├── on-boot.sh                    Boot persistence & firmware-update self-restore (@reboot cron)
-├── reboot-modem.sh               Scheduled modem reboot with post-reboot recovery
-├── u5gmax-telekom-bandfixer.sh   Interactive CLI (installed to /usr/local/sbin/u5gmax-telekom-bandfixer)
-├── uninstall.sh                  Clean removal of keys, cron jobs, CLI, and data directory
-├── config                        Settings & cached device SSH credentials (chmod 600, root-only)
-├── id_ed25519 / id_ed25519.pub   Dedicated SSH key pair for passwordless modem access
-├── known_hosts                   Pinned SSH host key of the U5G-Max
-├── last_ip.txt                   Cached modem IP address
-├── iccid_cache.txt               Cached active SIM ICCID
-└── band-fix.log                  Timestamped audit log (auto-rotated at 512 KB)
-          │
-          │  SSH (ed25519 key-based)
-          ▼
-UniFi U5G-Max (any adopted UMBBE* hardware revision)
-└── uiwwand-ctl                   Reads SIM/radio status & enforces radio mode + selected bands
-```
-
-### Everything Handled Automatically
+## Everything Handled Automatically
 
 - **Automatic database detection (`lib.sh`):** Queries the local UniFi Network database (PostgreSQL on newer versions, MongoDB on older versions) for any adopted `UMBBE*` device and its site's Device SSH credentials.
 - **5-minute band enforcement (`band-fix.sh`):** Runs every 5 minutes via cron (`*/5 * * * *`), reads the live SIM ICCID via `get-sim-state`, checks `get-radio-pref` against the active profile or custom selection, applies `set-radio-pref` only when non-compliant, and verifies the result immediately.
