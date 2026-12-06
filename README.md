@@ -27,7 +27,7 @@
 Works natively with both newer UniFi Network versions (PostgreSQL) and older versions (MongoDB) — the right database backend is detected automatically.
 
 > [!NOTE]
-> The script also works with other carriers, though the preset bands are tailored for Deutsche Telekom (Germany). Alternatively, you can use the **Interactive Band Builder** at any time.
+> **The script also works with other carriers**, though the preset bands are tailored for Deutsche Telekom (Germany). Alternatively, you can use the **Interactive Band Builder** at any time.
 >
 > **Important:** Before making any band changes, it is strongly recommended to check which frequency bands are supported by your mobile carrier **and** which bands your local cell tower actually provides — otherwise you risk losing connectivity. Don't worry if this happens: simply switch to a profile or custom band configuration that works with your local tower. A helpful tool for checking local towers and bands is [CellMapper](https://www.cellmapper.net/).
 
