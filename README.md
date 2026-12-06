@@ -53,7 +53,9 @@ Four Telekom-specific presets and an interactive custom band builder are built i
 > Keep in mind that Deutsche Telekom and many other carriers have deactivated Dynamic Spectrum Sharing (DSS) and migrated 4G/LTE `B1` completely to 5G `n1`, so `B1` on 4G/LTE may no longer be available on your cell tower.
 >
 > In this case you should use the "Interactive Band Builder" and explicitly disable `B1` on 4G/LTE for correct band-aggregation and bandwidth.
+> 
 > For example: Your tower provides 5G `n1` (good signal) and `n28`. If you do not disable 4G/LTE `B1`, the 4G/LTE bonding may use Low-Bandbwith `B3` instead of e.g. `B3+B8`. The correct setting would be 4G/LTE `B1`disabled and 5G **only** `n1` enabled.
+> 
 > In summary, there could be a little bit of "playing around" for the best settings on your location.
 
 | # | Profile | LTE (`lte_band`) | 5G SA (`nr5g_sa_band`) | 5G NSA (`nr5g_nsa_band`) | Best For |
