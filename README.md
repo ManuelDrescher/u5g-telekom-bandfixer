@@ -17,8 +17,6 @@
 > **Deutsche Telekom — LTE Band 1 (2,100 MHz) / 5G n1 Update (May 2026):**
 >
 > LTE Band 1 (2,100 MHz) is still active at select Telekom sites. While Telekom shut down 4G/5G Dynamic Spectrum Sharing (DSS) on this frequency in **May 2026** to prioritize 5G (**n1**), pure LTE Band 1 (**B1**) remains operational at older 4G-only towers, indoor repeaters, and sites awaiting hardware upgrades.
->
-> Please note that this can lead to a general reduction in bandwidth if your connection previously used 4G/LTE carrier aggregation on Band 1 (**B1**) combined with 5G: once Band 1 (**B1**) is moved exclusively to 5G (**n1**) at your tower, the modem profile-logic may prevent the previously LTE-based Band 1 (**B1**) from being utilized on 5G (**n1**).
 
 ---
 
@@ -54,11 +52,11 @@ Four Telekom-specific presets and an interactive custom band builder are built i
 >
 > In this case you should use the "Interactive Band Builder" and explicitly disable `B1` on 4G/LTE for correct band-aggregation and bandwidth.
 > 
-> For example: Your tower provides 4G/LTE + 5G `n1` (good signal) and `n28`. If you do not disable 4G/LTE `B1`, the 4G/LTE bonding may use Low-Frequency `B3` instead of e.g. `B3+B8`.
+> For example: Your tower provides 4G/LTE + 5G `n1` (good signal) + `n28` + no `n78`). If you do not disable 4G/LTE `B1`, the 4G/LTE bonding may not be correct.
 >
 > > The correct setting for this case should be 4G/LTE `B1`disabled and 5G **only** `n1` enabled.
 > 
-> In summary, there could be a little bit of "playing around" for the best settings on your location. **Personally, I always recommend the "Interactive Band Builder"**
+> In summary, there could be a little bit of "playing around" for the best settings on your location. So if one of the presets doesn’t meet your expectations, don’t be discouraged: try testing different band-combinations using "Interactive Band Builder".
 
 | # | Profile | LTE (`lte_band`) | 5G SA (`nr5g_sa_band`) | 5G NSA (`nr5g_nsa_band`) | Best For |
 | :- | :--- | :--- | :--- | :--- | :--- |
