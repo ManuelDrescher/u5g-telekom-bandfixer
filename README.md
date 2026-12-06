@@ -71,7 +71,7 @@ Four Telekom-specific presets and an interactive custom band builder are built i
 > With this configuration, the U5G-Max will switch to and use the significantly faster 5G **`n1`** band.
 >
 > The internal logic of the U5G is, by definition, not transparent. However, in my test environment I have observed the following:
-> If the `n1` 5G is available with a very strong signal, the U5G does not and will never utilize it unless I explicitly disable `B1` for 4G/LTE.
+> If the `n1` 5G is available with a very strong signal, the U5G does not and **will never** utilize it unless I explicitly disable `B1` for 4G/LTE.
 > 
 > It appears that `B1/n1` has nothing to do with the topic of “getting stuck”.Rather, the modem's logic is such that it simply does not use `n1` as long as `B1` remains a valid internal system option.
 > 
