@@ -58,7 +58,7 @@ Four Telekom-specific presets and an interactive custom band builder are built i
 >
 > > The correct setting for this case should be 4G/LTE `B1`disabled and 5G **only** `n1` enabled.
 > 
-> In summary, there could be a little bit of "playing around" for the best settings on your location.
+> In summary, there could be a little bit of "playing around" for the best settings on your location. **Personally, I always recommend the "Interactive Band Builder"**
 
 | # | Profile | LTE (`lte_band`) | 5G SA (`nr5g_sa_band`) | 5G NSA (`nr5g_nsa_band`) | Best For |
 | :- | :--- | :--- | :--- | :--- | :--- |
