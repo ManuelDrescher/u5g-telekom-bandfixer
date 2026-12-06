@@ -116,10 +116,6 @@ How quickly your band profile is re-applied once the hardware has finished booti
 
 SSH into your UCG/UDM as `root` and run:
 
-> [!NOTE]
-> *When running the script, the `Checking UniFi database...` or other operation steps **may take a moment**.*
-> ***Please be patient and wait for every step to finish!***
-
 ```bash
 curl -fsSL https://raw.githubusercontent.com/ManuelDrescher/u5g-telekom-bandfixer/main/install.sh | bash
 ```
