@@ -48,15 +48,13 @@ Enforcing band preferences manually on the U5G-Max is not enough because:
 ## Telekom DE Band Profiles & Custom Band Builder
 
 Four Telekom-specific presets and an interactive custom band builder are built in (five options in total), and you can switch or customize them at any time via `u5gmax-telekom-bandfixer profile`:
-> Keep in mind that Deutsche Telekom and many other carriers have deactivated Dynamic Spectrum Sharing (DSS) and migrated 4G/LTE `B1` completely to 5G `n1`, so `B1` on 4G/LTE may no longer be available on your cell tower.
+> If one of the presets doesn’t meet your expectations, don’t be discouraged: try testing different band-combinations using "Interactive Band Builder".
 >
-> In this case you should use the "Interactive Band Builder" and explicitly disable `B1` on 4G/LTE for correct band-aggregation and bandwidth.
+> In my case, the cell tower provides 4G/LTE + 5G `n1` + `n28` and **no** `n78`. My regular 5G connection uses "stucked" `n28`
 > 
-> For example: Your tower provides 4G/LTE + 5G `n1` (good signal) + `n28` + no `n78`). If you do not disable 4G/LTE `B1`, the 4G/LTE bonding may not be correct.
+> If I don’t disable `n78` in addition to `n28` via "Interactive Band Builder" (so only `n1` is enabled), the U5G does not handle out the correct 4G/LTE-Bonding. In other words, even if my cell tower doesn't provide `n78` at all, I still need to disable it in order to achieve full aggregation and bandwidth.
 >
-> > The correct setting for this case should be 4G/LTE `B1`disabled and 5G **only** `n1` enabled.
-> 
-> In summary, there could be a little bit of "playing around" for the best settings on your location. So if one of the presets doesn’t meet your expectations, don’t be discouraged: try testing different band-combinations using "Interactive Band Builder".
+> In summary, some "trial and error" may be required to find the optimal settings for your location (which is also due to the internal modem logic).
 
 | # | Profile | LTE (`lte_band`) | 5G SA (`nr5g_sa_band`) | 5G NSA (`nr5g_nsa_band`) | Best For |
 | :- | :--- | :--- | :--- | :--- | :--- |
