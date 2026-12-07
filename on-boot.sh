@@ -18,12 +18,15 @@ log() {
 
 # shellcheck source=lib.sh
 source "$DATA_DIR/lib.sh"
-ensure_tmp_dir
+ensure_run_tmp_dir
 
 BOOT_LOCK_ACQUIRED=0
 BOOT_LOCK_USE_FLOCK=0
 LOCK_BASE="/run"
-[ -d "$LOCK_BASE" ] && [ -w "$LOCK_BASE" ] || LOCK_BASE="$TMP_DIR"
+if [ ! -d "$LOCK_BASE" ] || [ ! -w "$LOCK_BASE" ]; then
+    ensure_tmp_dir
+    LOCK_BASE="$TMP_DIR"
+fi
 BOOT_LOCK_DIR="${LOCK_BASE}/${APP_NAME}-boot.lock"
 BOOT_LOCK_FILE="${LOCK_BASE}/${APP_NAME}-boot.flock"
 
@@ -65,14 +68,14 @@ if [ -f "$CONFIG" ]; then
     resolve_band_config 2>/dev/null || true
 fi
 
-# Restore main cron job if wiped by a UniFi OS firmware update (or migrate legacy hourly schedule)
+# Restore main cron job if wiped by a UniFi OS firmware update (or migrate legacy schedule)
 if [ ! -f "$CRON_FILE" ]; then
     log "Cron job missing — restoring..."
     write_main_cron
     log "Cron job restored"
-elif grep -qE "^5 \* \* \* \* root ${DATA_DIR}/band-fix\.sh" "$CRON_FILE" 2>/dev/null; then
+elif cron_needs_migration; then
     write_main_cron
-    log "Cron job migrated from hourly (:05) to every 5 min (*/5)"
+    log "Cron job migrated to every 2 min (*/2)"
 fi
 
 # Maintain optional persistent boot hook if /data/on_boot.d exists
@@ -136,8 +139,9 @@ _ensure_sshpass_once() {
     command -v apt-get >/dev/null 2>&1 || return 0
     log "sshpass missing (firmware update?) — attempting reinstall..."
     local _aout _aerr
-    _aout=$(mktemp "$TMP_DIR/.apt-out-XXXXXX")
-    _aerr=$(mktemp "$TMP_DIR/.apt-err-XXXXXX")
+    ensure_run_tmp_dir
+    _aout=$(mktemp "$RUN_TMP_DIR/.apt-out-XXXXXX")
+    _aerr=$(mktemp "$RUN_TMP_DIR/.apt-err-XXXXXX")
     lib_register_tmp "$_aout" "$_aerr"
     _run_bg_timeout 60 "$_aout" "$_aerr" env DEBIAN_FRONTEND=noninteractive apt-get update -qq || true
     if _run_bg_timeout 90 "$_aout" "$_aerr" env DEBIAN_FRONTEND=noninteractive apt-get install -y -qq sshpass; then
@@ -168,7 +172,7 @@ while [ "$SECONDS" -lt "$_max_wait" ]; do
     fi
 
     if validate_ip "$IP"; then
-        _ks=$(mktemp "$TMP_DIR/.boot-ks-XXXXXX")
+        _ks=$(mktemp "$RUN_TMP_DIR/.boot-ks-XXXXXX")
         lib_register_tmp "$_ks"
         if _keyscan_bg "$IP" "$_ks"; then
             rm -f "$_ks"
@@ -204,4 +208,4 @@ while [ "$SECONDS" -lt "$_max_wait" ]; do
     fi
 done
 
-log "U5G-Max did not become ready within 10 minutes — band-fix will run via 5-min cron"
+log "U5G-Max did not become ready within 10 minutes — band-fix will run via 2-min cron"

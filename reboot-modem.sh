@@ -14,7 +14,7 @@ log() {
     printf '[%s] reboot-modem: %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$(strip_nonprintable "$*")" >> "$LOG_FILE"
 }
 
-ensure_tmp_dir
+ensure_run_tmp_dir
 trap 'lib_cleanup_tmp' EXIT INT TERM
 
 [ -f "$CONFIG" ] || { log "ERROR: config not found at $CONFIG — aborting"; exit 1; }
@@ -34,8 +34,8 @@ validate_ip "$U5G_IP" || { log "ERROR: no valid U5G-Max IP found — aborting"; 
 
 SSH_OPTS=(-i "$SSH_KEY" -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=10 -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$KNOWN_HOSTS")
 
-_rout=$(mktemp "$TMP_DIR/.reboot-out-XXXXXX")
-_rerr=$(mktemp "$TMP_DIR/.reboot-err-XXXXXX")
+_rout=$(mktemp "$RUN_TMP_DIR/.reboot-out-XXXXXX")
+_rerr=$(mktemp "$RUN_TMP_DIR/.reboot-err-XXXXXX")
 lib_register_tmp "$_rout" "$_rerr"
 
 # Ensure SSH is working before sending reboot (self-heals wiped keys / IP changes)
@@ -112,7 +112,7 @@ while [ "$SECONDS" -lt "$_max_poll" ]; do
         _last_db_check=$SECONDS
     fi
 
-    _ks=$(mktemp "$TMP_DIR/.reboot-ks-XXXXXX")
+    _ks=$(mktemp "$RUN_TMP_DIR/.reboot-ks-XXXXXX")
     lib_register_tmp "$_ks"
     if _keyscan_bg "$_poll_ip" "$_ks"; then
         rm -f "$_ks"
@@ -132,7 +132,7 @@ while [ "$SECONDS" -lt "$_max_poll" ]; do
 done
 
 if [ "$_online" -eq 0 ]; then
-    log "WARNING: U5G-Max did not respond within 15 min — 5-min cron will take over"
+    log "WARNING: U5G-Max did not respond within 15 min — 2-min cron will take over"
     exit 0
 fi
 
@@ -159,4 +159,4 @@ while [ "$_attempt" -le "$_max_attempts" ]; do
     fi
     _attempt=$((_attempt + 1))
 done
-log "WARNING: Post-reboot band-fix did not complete after $_max_attempts attempts — 5-min cron will retry"
+log "WARNING: Post-reboot band-fix did not complete after $_max_attempts attempts — 2-min cron will retry"

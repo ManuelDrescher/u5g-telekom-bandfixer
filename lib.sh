@@ -16,6 +16,7 @@ refresh_repo_urls
 
 DATA_DIR="/data/u5gmax-bandfixer"
 TMP_DIR="$DATA_DIR/tmp"
+RUN_TMP_DIR="/run/${APP_NAME}"
 CONFIG="$DATA_DIR/config"
 SSH_KEY="$DATA_DIR/id_ed25519"
 KNOWN_HOSTS="$DATA_DIR/known_hosts"
@@ -134,6 +135,17 @@ ensure_tmp_dir() {
     chmod 700 "$TMP_DIR"
 }
 
+# RAM-backed scratch directory for ephemeral I/O temp files (avoids flash wear on /data; falls back to TMP_DIR)
+ensure_run_tmp_dir() {
+    local _rdir="/run/${APP_NAME}"
+    if [ -d "/run" ] && [ -w "/run" ] && [ ! -L "$_rdir" ] && mkdir -p "$_rdir" 2>/dev/null && chmod 700 "$_rdir" 2>/dev/null; then
+        RUN_TMP_DIR="$_rdir"
+    else
+        ensure_tmp_dir
+        RUN_TMP_DIR="$TMP_DIR"
+    fi
+}
+
 write_cron_atomic() {
     local target="$1"
     local _dir tmpf
@@ -166,8 +178,12 @@ write_main_cron() {
 SHELL=/bin/bash
 PATH=/usr/local/sbin:/usr/local/bin:/sbin:/bin:/usr/sbin:/usr/bin
 @reboot root ${DATA_DIR}/on-boot.sh >> ${LOG_FILE} 2>&1
-*/5 * * * * root ${DATA_DIR}/band-fix.sh >> ${LOG_FILE} 2>&1
+*/2 * * * * root ${DATA_DIR}/band-fix.sh >> ${LOG_FILE} 2>&1
 EOF
+}
+
+cron_needs_migration() {
+    [ -f "$CRON_FILE" ] && grep -qE "^(\*/5|5) \* \* \* \* root ${DATA_DIR}/band-fix\.sh" "$CRON_FILE" 2>/dev/null
 }
 
 # Install optional persistent boot hook if /data/on_boot.d (udm-boot / unifios-utilities) exists
@@ -300,9 +316,9 @@ _run_bg_timeout() {
 # Run SSH with guaranteed 20s timeout; drains caller stdin before executing.
 _ssh_bg() {
     local _out="$1" _err="$2"; shift 2
-    ensure_tmp_dir
+    ensure_run_tmp_dir
     local _rc=0 _in
-    _in=$(mktemp "$TMP_DIR/.ssh-in-XXXXXX")
+    _in=$(mktemp "$RUN_TMP_DIR/.ssh-in-XXXXXX")
     if [ "${BASH_SUBSHELL:-0}" -gt 0 ]; then
         trap 'rm -f -- "${_in:-}" 2>/dev/null || true' EXIT INT TERM
     else
@@ -353,9 +369,9 @@ except Exception:
 # Run ssh-keyscan with guaranteed 15s timeout.
 _keyscan_bg() {
     local _ip="$1" _out="$2"
-    ensure_tmp_dir
+    ensure_run_tmp_dir
     local _err _rc=0
-    _err=$(mktemp "$TMP_DIR/.ks-err-XXXXXX")
+    _err=$(mktemp "$RUN_TMP_DIR/.ks-err-XXXXXX")
     lib_register_tmp "$_err"
     _run_bg_timeout 15 "$_out" "$_err" ssh-keyscan -T 10 -- "$_ip" || _rc=$?
     rm -f "$_err"
@@ -372,12 +388,12 @@ modem_install_pubkey() {
         ssh-keygen -y -f "$SSH_KEY" > "${SSH_KEY}.pub" 2>/dev/null || return 1
         chmod 644 "${SSH_KEY}.pub"
     fi
-    ensure_tmp_dir
+    ensure_run_tmp_dir
 
     local _pf _out _err _rc=0
-    _pf=$(mktemp "$TMP_DIR/.sshpass-XXXXXX")
-    _out=$(mktemp "$TMP_DIR/.pk-out-XXXXXX")
-    _err=$(mktemp "$TMP_DIR/.pk-err-XXXXXX")
+    _pf=$(mktemp "$RUN_TMP_DIR/.sshpass-XXXXXX")
+    _out=$(mktemp "$RUN_TMP_DIR/.pk-out-XXXXXX")
+    _err=$(mktemp "$RUN_TMP_DIR/.pk-err-XXXXXX")
     lib_register_tmp "$_pf" "$_out" "$_err"
     chmod 600 "$_pf" "$_out" "$_err"
     printf '%s' "$_pass" > "$_pf"
@@ -440,10 +456,10 @@ modem_install_pubkey() {
 # --- Database abstraction layer (PostgreSQL 14/apps + MongoDB fallback) ---
 _psql_exec() {
     local _sql="$1"
-    ensure_tmp_dir
+    ensure_run_tmp_dir
     local _out _err _rc=0
-    _out=$(mktemp "$TMP_DIR/.pg-out-XXXXXX")
-    _err=$(mktemp "$TMP_DIR/.pg-err-XXXXXX")
+    _out=$(mktemp "$RUN_TMP_DIR/.pg-out-XXXXXX")
+    _err=$(mktemp "$RUN_TMP_DIR/.pg-err-XXXXXX")
     lib_register_tmp "$_out" "$_err"
     if command -v runuser >/dev/null 2>&1; then
         _run_bg_timeout 25 "$_out" "$_err" \
@@ -464,10 +480,10 @@ _psql_exec() {
 
 _mongo_exec() {
     local _js="$1"
-    ensure_tmp_dir
+    ensure_run_tmp_dir
     local _out _err _rc=0
-    _out=$(mktemp "$TMP_DIR/.mg-out-XXXXXX")
-    _err=$(mktemp "$TMP_DIR/.mg-err-XXXXXX")
+    _out=$(mktemp "$RUN_TMP_DIR/.mg-out-XXXXXX")
+    _err=$(mktemp "$RUN_TMP_DIR/.mg-err-XXXXXX")
     lib_register_tmp "$_out" "$_err"
     _run_bg_timeout 25 "$_out" "$_err" \
         mongo --quiet "$MONGO_URI" --eval "$_js" || _rc=$?

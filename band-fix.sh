@@ -19,7 +19,7 @@ log() {
     [ -t 1 ] && printf '%s\n' "$line" || true
 }
 
-# Print routine step progress to interactive terminals without spamming band-fix.log every 5 min
+# Print routine step progress to interactive terminals without spamming band-fix.log every 2 min
 log_step() {
     if [ -t 1 ]; then
         local msg
@@ -53,6 +53,7 @@ rotate_log() {
 _update_known_hosts() {
     local _old="$1" _new="$2" _kh
     log "IP changed (${_old:-none} -> $_new) — updating known_hosts..."
+    ensure_tmp_dir
     _kh=$(mktemp "$TMP_DIR/.kh-XXXXXX")
     lib_register_tmp "$_kh"
     if ! _keyscan_bg "$_new" "$_kh"; then
@@ -124,6 +125,7 @@ _reinstall_key() {
     fi
 
     log "Rescanning host key for $_ip..."
+    ensure_tmp_dir
     local _kh
     _kh=$(mktemp "$TMP_DIR/.reinstall-kh-XXXXXX")
     lib_register_tmp "$_kh"
@@ -151,8 +153,9 @@ _reinstall_key() {
 
 _uiwwand_call() {
     local _payload="$1" _out _err _rc=0
-    _out=$(mktemp "$TMP_DIR/.ctl-out-XXXXXX")
-    _err=$(mktemp "$TMP_DIR/.ctl-err-XXXXXX")
+    ensure_run_tmp_dir
+    _out=$(mktemp "$RUN_TMP_DIR/.ctl-out-XXXXXX")
+    _err=$(mktemp "$RUN_TMP_DIR/.ctl-err-XXXXXX")
     lib_register_tmp "$_out" "$_err"
     _ssh_bg "$_out" "$_err" "${SSH_OPTS[@]}" "${SSH_USER}@${U5G_IP}" "uiwwand-ctl" <<< "$_payload" || _rc=$?
     _UIWWAND_OUT=$(cat "$_out" 2>/dev/null || true)
@@ -206,12 +209,15 @@ except Exception as e:
 }
 
 # --- Initialization ---
-ensure_tmp_dir
+ensure_run_tmp_dir
 
 LOCK_ACQUIRED=0
 LOCK_USE_FLOCK=0
 LOCK_BASE="/run"
-[ -d "$LOCK_BASE" ] && [ -w "$LOCK_BASE" ] || LOCK_BASE="$TMP_DIR"
+if [ ! -d "$LOCK_BASE" ] || [ ! -w "$LOCK_BASE" ]; then
+    ensure_tmp_dir
+    LOCK_BASE="$TMP_DIR"
+fi
 LOCK_DIR="${LOCK_BASE}/${APP_NAME}.lock"
 LOCK_FILE="${LOCK_BASE}/${APP_NAME}.flock"
 
@@ -274,10 +280,10 @@ validate_ssh_user "$SSH_USER" || die "Invalid SSH_USER in config"
 resolve_band_config || die "No valid bands configured in $CONFIG (run '${APP_NAME} bands' or install.sh)"
 ensure_db_backend 2>/dev/null || true
 
-# Migrate legacy hourly (:05) cron schedule to every 5 minutes after in-place script updates
-if [ -f "$CRON_FILE" ] && grep -qE "^5 \* \* \* \* root ${DATA_DIR}/band-fix\.sh" "$CRON_FILE" 2>/dev/null; then
+# Migrate legacy cron schedules (hourly :05 or */5) to every 2 minutes after in-place script updates
+if cron_needs_migration; then
     write_main_cron
-    log "INFO: Migrated cron schedule from hourly (:05) to every 5 minutes (*/5)"
+    log "INFO: Migrated cron schedule to every 2 minutes (*/2)"
 fi
 
 # --- Resolve current U5G-Max IP (cache-first) ---
@@ -300,8 +306,8 @@ SSH_OPTS=(-i "$SSH_KEY" -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout
 
 # --- Verify SSH connectivity & self-heal if needed ---
 log_step "Checking SSH connectivity..."
-_chk_out=$(mktemp "$TMP_DIR/.chk-out-XXXXXX")
-_chk_err=$(mktemp "$TMP_DIR/.chk-err-XXXXXX")
+_chk_out=$(mktemp "$RUN_TMP_DIR/.chk-out-XXXXXX")
+_chk_err=$(mktemp "$RUN_TMP_DIR/.chk-err-XXXXXX")
 lib_register_tmp "$_chk_out" "$_chk_err"
 
 if ! _ssh_bg "$_chk_out" "$_chk_err" "${SSH_OPTS[@]}" "${SSH_USER}@${U5G_IP}" "exit 0" < /dev/null; then

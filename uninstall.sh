@@ -5,6 +5,7 @@ set -euo pipefail
 
 APP_NAME="u5gmax-bandfixer"
 DATA_DIR="/data/u5gmax-bandfixer"
+RUN_TMP_DIR="/run/${APP_NAME}"
 CRON_FILE="/etc/cron.d/u5gmax-bandfixer"
 REBOOT_CRON_FILE="/etc/cron.d/u5gmax-bandfixer-reboot"
 CLI_DEST="/usr/local/sbin/u5gmax-bandfixer"
@@ -41,9 +42,9 @@ if [ -f "$DATA_DIR/lib.sh" ] && [ -f "$CONFIG" ] && [ -f "$SSH_KEY" ] && [ -f "$
         echo "Removing SSH key from U5G-Max ($U5G_IP)..."
         PUB_KEY=$(awk 'NF>=2 {print $1, $2; exit}' "${SSH_KEY}.pub" 2>/dev/null) || PUB_KEY=""
         if [ -n "$PUB_KEY" ]; then
-            ensure_tmp_dir
-            _un_out=$(mktemp "$TMP_DIR/.un-out-XXXXXX")
-            _un_err=$(mktemp "$TMP_DIR/.un-err-XXXXXX")
+            ensure_run_tmp_dir
+            _un_out=$(mktemp "$RUN_TMP_DIR/.un-out-XXXXXX")
+            _un_err=$(mktemp "$RUN_TMP_DIR/.un-err-XXXXXX")
             lib_register_tmp "$_un_out" "$_un_err"
             # shellcheck disable=SC2016
             _rm_cmd='
@@ -103,6 +104,9 @@ fi
 if [ -d "$DATA_DIR" ]; then
     rm -rf -- "${DATA_DIR:?}"
     echo "Removed data directory: $DATA_DIR"
+fi
+if [ -d "/run/${APP_NAME}" ]; then
+    rm -rf -- "/run/${APP_NAME}"
 fi
 
 echo ""

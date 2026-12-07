@@ -83,6 +83,7 @@ main() {
     fi
 
     ensure_tmp_dir
+    ensure_run_tmp_dir
 
     # --- Detect UniFi database backend (PostgreSQL or MongoDB) ---
     msg "Checking UniFi database..."
@@ -313,7 +314,7 @@ main() {
     msg "Installing cron job..."
     write_main_cron
     ensure_on_boot_hook
-    ok "Cron job installed: $CRON_FILE (on-boot + every 5 min)"
+    ok "Cron job installed: $CRON_FILE (on-boot + every 2 min)"
 
     # --- Apply initial band fix ---
     msg ""
@@ -321,7 +322,7 @@ main() {
     local _bf_rc=0
     "$DATA_DIR/band-fix.sh" || _bf_rc=$?
     if [ "$_bf_rc" -eq 2 ]; then
-        warn "Initial band fix deferred (modem offline or initializing — cron will retry automatically every 5 min)."
+        warn "Initial band fix deferred (modem offline or initializing — cron will retry automatically every 2 min)."
     elif [ "$_bf_rc" -ne 0 ]; then
         die "Initial band fix failed (exit $_bf_rc) — check $LOG_FILE."
     fi

@@ -17,7 +17,7 @@ fi
 # shellcheck source=lib.sh
 source "$DATA_DIR/lib.sh"
 trap 'lib_cleanup_tmp' EXIT INT TERM
-ensure_tmp_dir
+ensure_run_tmp_dir
 
 BAND_FIX="$DATA_DIR/band-fix.sh"
 INTERACTIVE=0
@@ -195,10 +195,10 @@ refresh_signal_summary() {
         SIGNAL_SUMMARY="${Y}unavailable${NC}"
         return 0
     fi
-    ensure_tmp_dir
+    ensure_run_tmp_dir
     local _sout _serr
-    _sout=$(mktemp "$TMP_DIR/.sig-out-XXXXXX")
-    _serr=$(mktemp "$TMP_DIR/.sig-err-XXXXXX")
+    _sout=$(mktemp "$RUN_TMP_DIR/.sig-out-XXXXXX")
+    _serr=$(mktemp "$RUN_TMP_DIR/.sig-err-XXXXXX")
     lib_register_tmp "$_sout" "$_serr"
     _ssh_bg "$_sout" "$_serr" \
         -i "$SSH_KEY" -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=5 \
@@ -716,9 +716,13 @@ action_update() {
         lib_unregister_tmp "$_stage"
 
         printf '  %b✓%b %s\n' "$G" "$NC" "$CLI_DEST"
-        if [ -f "$CRON_FILE" ] && grep -qE "^5 \* \* \* \* root ${DATA_DIR}/band-fix\.sh" "$CRON_FILE" 2>/dev/null; then
-            write_main_cron
-            printf '  %b✓%b %s (migrated to every 5 min)\n' "$G" "$NC" "$CRON_FILE"
+        # Load newly installed lib.sh in a subshell so cron migration uses the updated schedule
+        if (
+            # shellcheck source=/dev/null
+            source "${DATA_DIR}/lib.sh"
+            cron_needs_migration && write_main_cron
+        ); then
+            printf '  %b✓%b %s (migrated to every 2 min)\n' "$G" "$NC" "$CRON_FILE"
         fi
         printf '\n%b✓ All %d scripts updated successfully.%b\n' "$G" "$_ok" "$NC"
         exit 0

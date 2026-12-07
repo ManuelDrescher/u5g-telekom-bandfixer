@@ -70,12 +70,12 @@ During installation — and at any time afterwards from the interactive manageme
 ## Everything Handled Automatically
 
 - **Automatic database detection (`lib.sh`):** Queries the local UniFi Network database (PostgreSQL on newer versions, MongoDB on older versions) for any adopted `UMBBE*` device and its site's Device SSH credentials.
-- **5-minute band enforcement (`band-fix.sh`):** Runs every 5 minutes via cron (`*/5 * * * *`), reads the live SIM ICCID via `get-sim-state`, checks `get-radio-pref` against your configured bands, applies `set-radio-pref` only when non-compliant, and verifies the result after a brief commit pause (with automatic retry for transient modem/daemon errors).
+- **2-minute band enforcement (`band-fix.sh`):** Runs every 2 minutes via cron (`*/2 * * * *`), reads the live SIM ICCID via `get-sim-state`, checks `get-radio-pref` against your configured bands, applies `set-radio-pref` only when non-compliant, and verifies the result after a brief commit pause (with automatic retry for transient modem/daemon errors).
 - **3G/WCDMA fallback recovery (`band-fix.sh`):** Checks `get-radio-status` on every run. If the modem ever gets stuck on `WCDMA`, it forces the configured radio mode (`5gnr,lte` or `lte`), polls up to 60 seconds for reregistration, and then re-verifies band compliance.
 - **Self-healing after modem reboots & IP/credential changes (`band-fix.sh`):** Because the U5G-Max runs on `tmpfs`, a modem reboot erases its SSH host keys and `authorized_keys` (and may assign a new WAN/LAN IP). When SSH fails, `band-fix.sh` polls the UniFi database for the updated IP, syncs rotated UniFi device SSH credentials if they changed, verifies the target IP directly against the local UniFi database, rescans the host key, reinstalls the public key (into both `/etc/dropbear/authorized_keys` for Dropbear and `~/.ssh/authorized_keys`, regenerating `.pub` automatically if needed), and continues enforcing bands.
 - **Firmware-update & gateway-reboot persistence (`on-boot.sh`):** Triggered via `@reboot` (and automatically hooked into Community-Tool `/data/on_boot.d/` if present), restores `/etc/cron.d/u5gmax-bandfixer`, recurring reboot schedules, `/usr/local/sbin/u5gmax-bandfixer`, and `sshpass` if a UniFi OS update wiped them, then polls up to 10 minutes until the U5G-Max is reachable via SSH and `band-fix.sh` succeeds. *(Note: After a full UniFi OS rootfs upgrade without Community-Tool `/data/on_boot.d`, running `bash /data/u5gmax-bandfixer/on-boot.sh` once restores everything immediately from `/data/`.)*
 - **Scheduled modem reboots (`reboot-modem.sh`):** Supports one-time, daily, and weekly reboots (useful if your carrier's PPPoE/mobile IP renewal drifts into daytime hours). Verifies SSH connectivity beforehand (self-healing via `band-fix.sh` if keys or IP changed), removes one-time schedules only after the reboot command succeeds, waits 60 seconds for shutdown, polls TCP port 22 via `ssh-keyscan` (up to 14 min with periodic DB IP refresh), and invokes `band-fix.sh` with up to 12 automatic retries (~3 min) to self-heal SSH and re-apply bands as soon as the modem is back online.
-- **Cron-safe execution & housekeeping:** Uses a kernel `flock` singleton lock in `/run` (with atomic `mkdir` fallback) for both `band-fix.sh` and `on-boot.sh` so overlapping runs never collide, wraps database, SSH, and `ssh-keyscan` calls in hard `SIGKILL` timeouts, and rotates `band-fix.log` once it exceeds 512 KB.
+- **Cron-safe execution & housekeeping:** Uses a kernel `flock` singleton lock in `/run` (with atomic `mkdir` fallback) for both `band-fix.sh` and `on-boot.sh` so overlapping runs never collide, wraps database, SSH, and `ssh-keyscan` calls in hard `SIGKILL` timeouts, keeps ephemeral I/O scratch files in RAM (`/run/u5gmax-bandfixer`, `chmod 700`) to avoid flash wear on `/data`, and rotates `band-fix.log` once it exceeds 512 KB.
 
 ### Recovery & Re-Enforcement Timings
 
@@ -86,10 +86,10 @@ How quickly your band configuration is re-applied once the hardware has finished
 | :--- | :--- | :--- |
 | **Gateway reboot only** *(modem stays online)* | **~5–15 seconds** | `on-boot.sh` uses the cached modem IP immediately, verifies SSH port 22, and runs `band-fix.sh` without waiting for the UniFi DB to finish booting. |
 | **Gateway + modem reboot** *(e.g. power outage)* | **~15–45 seconds** *(after modem boot & UniFi DB ready)* | `on-boot.sh` polls port 22 every 10s (up to 10 min), then invokes `band-fix.sh` to self-heal the SSH key and enforce bands — automatically retrying every 15s on transient UniFi DB, `uiwwand`, or `modem busy` states. |
-| **Scheduled modem reboot** *(`reboot-modem.sh`)* | **~20–45 seconds** *(after modem boot)* | Self-heals SSH beforehand if needed, waits 60s for shutdown, polls port 22 every 10s (up to 14 min), pauses 10s for `uiwwand`, then runs `band-fix.sh` with up to 12 automatic 15s retries (~3 min; 5-min cron as fallback). |
-| **Manual / unplanned modem reboot** *(UniFi UI, crash, power cycle)* | **~10 seconds to max. 5 minutes** *(avg. ~2.5 min after modem boot)* | Caught on the next `*/5` cron tick; `band-fix.sh` self-heals the wiped SSH key, re-applies bands, and verifies after a 2s commit pause. |
-| **Silent controller reset / UniFi Network app update** | **~5 seconds to max. 5 minutes** *(avg. ~2.5 min)* | App updates do not touch `/etc/cron.d/` or `sshpass`; any band reset is detected on the next `*/5` cron tick, corrected immediately, and verified after a 2s commit pause. |
-| **U5G-Max modem firmware update** | **~10 seconds to max. 5 minutes** *(avg. ~2.5 min after modem boot)* | **Fully automatic.** Modem `tmpfs` wipe is caught on the next `*/5` cron tick; `band-fix.sh` self-heals the SSH key and restores bands. |
+| **Scheduled modem reboot** *(`reboot-modem.sh`)* | **~20–45 seconds** *(after modem boot)* | Self-heals SSH beforehand if needed, waits 60s for shutdown, polls port 22 every 10s (up to 14 min), pauses 10s for `uiwwand`, then runs `band-fix.sh` with up to 12 automatic 15s retries (~3 min; 2-min cron as fallback). |
+| **Manual / unplanned modem reboot** *(UniFi UI, crash, power cycle)* | **~10 seconds to max. 2 minutes** *(avg. ~1 min after modem boot)* | Caught on the next `*/2` cron tick; `band-fix.sh` self-heals the wiped SSH key, re-applies bands, and verifies after a 2s commit pause. |
+| **Silent controller reset / UniFi Network app update** | **~5 seconds to max. 2 minutes** *(avg. ~1 min)* | App updates do not touch `/etc/cron.d/` or `sshpass`; any band reset is detected on the next `*/2` cron tick, corrected immediately, and verified after a 2s commit pause. |
+| **U5G-Max modem firmware update** | **~10 seconds to max. 2 minutes** *(avg. ~1 min after modem boot)* | **Fully automatic.** Modem `tmpfs` wipe is caught on the next `*/2` cron tick; `band-fix.sh` self-heals the SSH key and restores bands. |
 | **3G / WCDMA fallback** *(modem temporarily stuck on 3G)* | **+10 to max. 60 seconds** | Forces configured radio mode (`5gnr,lte` or `lte`) and polls `get-radio-status` every 10s until LTE/5G reregisters, then enforces and verifies bands. |
 | **⚠️ UniFi OS firmware upgrade (UCG/UDM)** *(full rootfs image upgrade)* | **⚠️ One-time manual trigger required** *(~10–30s; automatic only with Community-Tool `/data/on_boot.d`)* | A full UniFi OS image upgrade wipes `/etc/cron.d/`, `/usr/local/sbin/`, and `sshpass`, while `/data/u5gmax-bandfixer/` stays intact. Run `bash /data/u5gmax-bandfixer/on-boot.sh` **once** after the upgrade to restore everything automatically (no re-install needed). |
 
@@ -137,7 +137,7 @@ All interactive prompts read directly from `/dev/tty`, so the Interactive Band B
 5. Generates a dedicated `ed25519` SSH key pair, scans the modem's host key, and installs the public key on the U5G-Max (`/etc/dropbear/authorized_keys` and `~/.ssh/authorized_keys`).
 6. Reads the active SIM ICCID and writes `/data/u5gmax-bandfixer/config` (mode `600`).
 7. Downloads (with `curl -fsSL` + `bash -n` syntax validation) and installs all scripts to `/data/u5gmax-bandfixer/` and the CLI to `/usr/local/sbin/u5gmax-bandfixer`.
-8. Creates `/etc/cron.d/u5gmax-bandfixer` (`@reboot` + every 5 minutes) and runs the initial band fix immediately.
+8. Creates `/etc/cron.d/u5gmax-bandfixer` (`@reboot` + every 2 minutes) and runs the initial band fix immediately.
 
 ---
 
@@ -159,7 +159,7 @@ It displays a live status dashboard — active bands, database backend, U5G-Max 
   Bands:        LTE: 1,3,7,8,20,32 | 5G: 1
   Database:     PostgreSQL (/run/postgresql:5434/unifi-network)
   U5G-Max IP:   192.168.1.x
-  Cron:         active (every 5 min)
+  Cron:         active (every 2 min)
   Last run:     2026-05-01 12:00:01
   Result:       ✓ Compliant
   Signal/Band:  5G NSA n1, 4G/LTE B3+B7 · 82% (Good)
@@ -201,7 +201,7 @@ Prefer skipping the menu? Every menu action can also be invoked directly from th
 
 - **Key-based SSH:** Normal operation uses a dedicated `ed25519` key pair (`chmod 600`) with `IdentitiesOnly=yes`, `StrictHostKeyChecking=yes`, and a local `known_hosts` file.
 - **Protected configuration:** All config updates are written atomically via `mktemp` inside a `chmod 700` temp directory, single-quoted against shell expansion, and locked to `chmod 600` (root-only). The SIM ICCID is cached separately in `iccid_cache.txt` rather than mutating `config` with `sed -i`.
-- **Verified self-healing:** Before ever sending the UniFi controller SSH password via `sshpass` (read from a temporary `chmod 600` file, never passed on the command line), `band-fix.sh` re-verifies the target IP directly against the local UniFi database.
+- **Verified self-healing:** Before ever sending the UniFi controller SSH password via `sshpass` (read from a temporary `chmod 600` file in RAM under `/run/u5gmax-bandfixer`, never passed on the command line), `band-fix.sh` re-verifies the target IP directly against the local UniFi database.
 - **Strict input validation & log sanitization:** IP addresses (including octet range `0–255`), SSH usernames, band lists, and SIM ICCIDs are strictly validated before use; log messages strip CR/LF and non-printable characters to prevent log injection.
 - **Verified downloads:** All remote script fetches use `curl -fsSL` and pass `bash -n` syntax validation before replacing local scripts.
 
