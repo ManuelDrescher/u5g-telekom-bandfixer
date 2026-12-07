@@ -86,9 +86,18 @@ How quickly your band configuration is re-applied once the hardware has finished
 | **Gateway + modem reboot** *(e.g. power outage)* | **~15–45 seconds** *(after modem boot & UniFi DB ready)* | `on-boot.sh` polls port 22 every 10s (up to 10 min), then invokes `band-fix.sh` to self-heal the SSH key and enforce bands — automatically retrying every 15s on transient UniFi DB, `uiwwand`, or `modem busy` states. |
 | **Scheduled modem reboot** *(`reboot-modem.sh`)* | **~20–45 seconds** *(after modem boot)* | Self-heals SSH beforehand if needed, waits 60s for shutdown, polls port 22 every 10s (up to 14 min), pauses 10s for `uiwwand`, then runs `band-fix.sh` with up to 12 automatic 15s retries (~3 min; 5-min cron as fallback). |
 | **Manual / unplanned modem reboot** *(UniFi UI, crash, power cycle)* | **~10 seconds to max. 5 minutes** *(avg. ~2.5 min after modem boot)* | Caught on the next `*/5` cron tick; `band-fix.sh` self-heals the wiped SSH key, re-applies bands, and verifies after a 2s commit pause. |
-| **Silent controller reset** *(UniFi resets bands without reboot)* | **~5 seconds to max. 5 minutes** *(avg. ~2.5 min)* | Detected on the next `*/5` cron tick, corrected immediately, and verified after a 2s commit pause. |
+| **Silent controller reset / UniFi Network app update** | **~5 seconds to max. 5 minutes** *(avg. ~2.5 min)* | App updates do not touch `/etc/cron.d/` or `sshpass`; any band reset is detected on the next `*/5` cron tick, corrected immediately, and verified after a 2s commit pause. |
+| **U5G-Max modem firmware update** | **~10 seconds to max. 5 minutes** *(avg. ~2.5 min after modem boot)* | **Fully automatic.** Modem `tmpfs` wipe is caught on the next `*/5` cron tick; `band-fix.sh` self-heals the SSH key and restores bands. |
 | **3G / WCDMA fallback** *(modem temporarily stuck on 3G)* | **+10 to max. 60 seconds** | Forces configured radio mode (`5gnr,lte` or `lte`) and polls `get-radio-status` every 10s until LTE/5G reregisters, then enforces and verifies bands. |
-| **UniFi OS firmware update** *(rootfs wiped, `/data/` intact)* | **Automatic on boot** *(with `/data/on_boot.d`)* or **~10–30 seconds** *(manual `on-boot.sh`)* | Restores cron jobs, recurring reboot schedules, CLI binary, and `sshpass` from `/data/`, then enforces bands. Without `/data/on_boot.d`, run `bash /data/u5gmax-bandfixer/on-boot.sh` once after the upgrade. |
+| **⚠️ UniFi OS firmware upgrade (UCG/UDM)** *(full rootfs image upgrade)* | **⚠️ One-time manual trigger required** *(~10–30s; automatic only with `/data/on_boot.d`)* | A full UniFi OS image upgrade wipes `/etc/cron.d/`, `/usr/local/sbin/`, and `sshpass`, while `/data/u5gmax-bandfixer/` stays intact. Run `bash /data/u5gmax-bandfixer/on-boot.sh` **once** after the upgrade to restore everything automatically (no re-install needed). |
+
+> [!IMPORTANT]
+> **UniFi OS Firmware Upgrade vs. App / Modem Updates:**
+> - **UniFi Network app updates** and **U5G-Max modem firmware updates** are handled **100% automatically**.
+> - **UniFi OS firmware upgrades on the gateway (UCG/UDM)** rewrite the root filesystem and remove `/etc/cron.d/u5gmax-bandfixer`, `/usr/local/sbin/u5gmax-bandfixer`, and `sshpass`. Your settings, keys, and scripts on `/data/u5gmax-bandfixer/` remain untouched — simply run the following command **once** after a UniFi OS upgrade to restore everything immediately *(not needed if `udm-boot` / `/data/on_boot.d/` is installed)*:
+>   ```bash
+>   bash /data/u5gmax-bandfixer/on-boot.sh
+>   ```
 
 
 ---
