@@ -122,7 +122,7 @@ How quickly bands are re-applied once the hardware is back online. **Please keep
 | **⚠️ UniFi OS firmware upgrade (UCG/UDM)** *(full rootfs upgrade)* | **One-time command** *(automatic with `/data/on_boot.d`)* | Full OS upgrades wipe `/etc/cron.d/`, `/usr/local/sbin/`, and `sshpass`, while `/data/` stays intact (see below). |
 
 > [!IMPORTANT]
-> **After a full UniFi OS firmware upgrade** *(not needed for UniFi Network app or U5G-Max firmware updates, or if Community-Tool `/data/on_boot.d/` is installed)*, run this **once** to restore cron, CLI, and `sshpass` from `/data/`:
+> **After a full UniFi OS firmware upgrade** *(not needed for UniFi Network app or U5G-Max firmware updates, or if Community-Tool `/data/on_boot.d/` is installed)*, you must run this command **once** to restore full functionality (cron, CLI, and `sshpass`) from `/data/`:
 > ```bash
 > bash /data/u5gmax-bandfixer/on-boot.sh
 > ```
