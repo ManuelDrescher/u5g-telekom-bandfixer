@@ -94,7 +94,7 @@ How quickly your band configuration is re-applied once the hardware has finished
 > [!IMPORTANT]
 > **UniFi OS Firmware Upgrade vs. App / Modem Updates:**
 > - **UniFi Network app updates** and **U5G-Max modem firmware updates** are handled **100% automatically**.
-> - **UniFi OS firmware upgrades on the gateway (UCG/UDM)** rewrite the root filesystem and remove `/etc/cron.d/u5gmax-bandfixer`, `/usr/local/sbin/u5gmax-bandfixer`, and `sshpass`. Your settings, keys, and scripts on `/data/u5gmax-bandfixer/` remain untouched — simply run the following command **once** after a UniFi OS upgrade to restore everything immediately *(not needed if `udm-boot` / `/data/on_boot.d/` is installed)*:
+> - **UniFi OS firmware upgrades on the gateway (UCG/UDM)** rewrite the root filesystem and remove `/etc/cron.d/u5gmax-bandfixer`, `/usr/local/sbin/u5gmax-bandfixer`, and `sshpass`. Your settings, keys, and scripts on `/data/u5gmax-bandfixer/` remain untouched — simply run the following command **once** after a UniFi OS upgrade to restore everything immediately *(not needed if Community-Tools `udm-boot` / `/data/on_boot.d/` are installed)*:
 >   ```bash
 >   bash /data/u5gmax-bandfixer/on-boot.sh
 >   ```
