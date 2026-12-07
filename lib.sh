@@ -7,8 +7,14 @@ APP_NAME="u5gmax-bandfixer"
 REPO_OWNER="ManuelDrescher"
 REPO_NAME="u5gmax-bandfixer"
 : "${REPO_BRANCH:=main}"
-# shellcheck disable=SC2034
-REPO_RAW_BASE="https://raw.githubusercontent.com/${REPO_OWNER}/${REPO_NAME}/${REPO_BRANCH}"
+refresh_repo_urls() {
+    if [[ ! "${REPO_BRANCH:-}" =~ ^[A-Za-z0-9._/-]+$ ]] || [[ "$REPO_BRANCH" == *..* ]]; then
+        REPO_BRANCH="main"
+    fi
+    # shellcheck disable=SC2034
+    REPO_RAW_BASE="https://raw.githubusercontent.com/${REPO_OWNER}/${REPO_NAME}/${REPO_BRANCH}"
+}
+refresh_repo_urls
 
 DATA_DIR="/data/u5gmax-bandfixer"
 TMP_DIR="$DATA_DIR/tmp"
@@ -110,7 +116,7 @@ normalize_band_list() {
     local raw="${1:-}"
     raw=$(printf '%s' "$raw" | tr -d '[:space:]')
     [ -z "$raw" ] && return 0
-    [[ "$raw" =~ ^[0-9]+(,[0-9]+)*$ ]] || return 1
+    [[ "$raw" =~ ^[0-9]{1,3}(,[0-9]{1,3})*$ ]] || return 1
     local -a _arr=() _norm=()
     local _tok _num _out
     IFS=',' read -ra _arr <<< "$raw"
@@ -130,15 +136,28 @@ ensure_tmp_dir() {
 
 write_cron_atomic() {
     local target="$1"
-    ensure_tmp_dir
-    local tmpf
-    tmpf=$(mktemp "$TMP_DIR/.cron-XXXXXX")
-    lib_register_tmp "$tmpf"
+    local _dir tmpf
+    _dir=$(dirname "$target")
+    if [ -d "$_dir" ] && [ -w "$_dir" ]; then
+        tmpf=$(mktemp "${_dir}/.u5gmax-cron-XXXXXX")
+    else
+        ensure_tmp_dir
+        tmpf=$(mktemp "$TMP_DIR/.cron-XXXXXX")
+    fi
+    if [ "${BASH_SUBSHELL:-0}" -gt 0 ]; then
+        trap 'rm -f -- "${tmpf:-}" 2>/dev/null || true' EXIT INT TERM
+    else
+        lib_register_tmp "$tmpf"
+    fi
     cat > "$tmpf"
     chmod 644 "$tmpf"
     mv "$tmpf" "$target"
     chmod 644 "$target"
-    lib_unregister_tmp "$tmpf"
+    if [ "${BASH_SUBSHELL:-0}" -gt 0 ]; then
+        tmpf=""
+    else
+        lib_unregister_tmp "$tmpf"
+    fi
 }
 
 write_main_cron() {
@@ -180,18 +199,27 @@ config_write_atomic() {
     ensure_tmp_dir
     local tmpf
     tmpf=$(mktemp "$TMP_DIR/.cfg-XXXXXX")
-    lib_register_tmp "$tmpf"
+    if [ "${BASH_SUBSHELL:-0}" -gt 0 ]; then
+        trap 'rm -f -- "${tmpf:-}" 2>/dev/null || true' EXIT INT TERM
+    else
+        lib_register_tmp "$tmpf"
+    fi
     chmod 600 "$tmpf"
     cat > "$tmpf"
     chmod 600 "$tmpf"
     mv "$tmpf" "$target"
     chmod 600 "$target"
-    lib_unregister_tmp "$tmpf"
+    if [ "${BASH_SUBSHELL:-0}" -gt 0 ]; then
+        tmpf=""
+    else
+        lib_unregister_tmp "$tmpf"
+    fi
 }
 
 config_set_kv() {
     local key="$1" val="$2"
     [[ "$key" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] || return 1
+    [[ "$val" != *$'\n'* && "$val" != *$'\r'* ]] || return 1
     ensure_tmp_dir
     local tmpf
     tmpf=$(mktemp "$TMP_DIR/.cfg-XXXXXX")
@@ -256,7 +284,11 @@ _ssh_bg() {
     ensure_tmp_dir
     local _rc=0 _in
     _in=$(mktemp "$TMP_DIR/.ssh-in-XXXXXX")
-    lib_register_tmp "$_in"
+    if [ "${BASH_SUBSHELL:-0}" -gt 0 ]; then
+        trap 'rm -f -- "${_in:-}" 2>/dev/null || true' EXIT INT TERM
+    else
+        lib_register_tmp "$_in"
+    fi
     chmod 600 "$_in"
     cat > "$_in"
     : > "$_out"
@@ -280,8 +312,23 @@ _ssh_bg() {
         wait "$_kpid" 2>/dev/null || true
     fi
     rm -f "$_in"
-    lib_unregister_tmp "$_in"
+    if [ "${BASH_SUBSHELL:-0}" -gt 0 ]; then
+        _in=""
+    else
+        lib_unregister_tmp "$_in"
+    fi
     return "$_rc"
+}
+
+json_result_ok() {
+    printf '%s' "${1:-}" | python3 -c '
+import json, sys
+try:
+    d = json.load(sys.stdin)
+    sys.exit(0 if isinstance(d, dict) and isinstance(d.get("result"), dict) and not d.get("error") else 1)
+except Exception:
+    sys.exit(1)
+' 2>/dev/null
 }
 
 # Run ssh-keyscan with guaranteed 15s timeout.
@@ -319,7 +366,7 @@ modem_install_pubkey() {
         mkdir -p "$HOME/.ssh" && chmod 700 "$HOME/.ssh"
         touch "$HOME/.ssh/authorized_keys" && chmod 600 "$HOME/.ssh/authorized_keys"
         grep -qxF -- "$PUBKEY" "$HOME/.ssh/authorized_keys" || printf "%s\n" "$PUBKEY" >> "$HOME/.ssh/authorized_keys"
-        if [ -d /etc/dropbear ]; then
+        if [ -d /etc/dropbear ] && [ -w /etc/dropbear ]; then
             touch /etc/dropbear/authorized_keys && chmod 600 /etc/dropbear/authorized_keys
             grep -qxF -- "$PUBKEY" /etc/dropbear/authorized_keys || printf "%s\n" "$PUBKEY" >> /etc/dropbear/authorized_keys
         fi
@@ -327,12 +374,16 @@ modem_install_pubkey() {
 
     if command -v timeout >/dev/null 2>&1; then
         timeout -s KILL 25 sshpass -f "$_pf" ssh \
+            -o IdentitiesOnly=yes \
+            -o PubkeyAuthentication=no \
             -o StrictHostKeyChecking=yes \
             -o "UserKnownHostsFile=$KNOWN_HOSTS" \
             -o ConnectTimeout=10 \
             "${_user}@${_ip}" "$_remote_cmd" < "${SSH_KEY}.pub" > "$_out" 2> "$_err" || _rc=$?
     else
         sshpass -f "$_pf" ssh \
+            -o IdentitiesOnly=yes \
+            -o PubkeyAuthentication=no \
             -o StrictHostKeyChecking=yes \
             -o "UserKnownHostsFile=$KNOWN_HOSTS" \
             -o ConnectTimeout=10 \
@@ -688,7 +739,7 @@ prompt_band_builder() {
                         _b1=0; _b3=0; _b7=0; _b8=0; _b20=0; _b32=0; _extra_lte="" ;;
                     b[0-9]*)
                         local _bn="${_item#b}"
-                        if [[ "$_bn" =~ ^[0-9]+$ ]] && [ "$((10#$_bn))" -ge 1 ] && [ "$((10#$_bn))" -le 255 ]; then
+                        if [[ "$_bn" =~ ^[0-9]{1,3}$ ]] && [ "$((10#$_bn))" -ge 1 ] && [ "$((10#$_bn))" -le 255 ]; then
                             _bn=$((10#$_bn))
                             case "$_bn" in
                                 1)  _b1=$((1 - _b1)) ;;
@@ -746,7 +797,7 @@ prompt_band_builder() {
                         _n1=0; _n28=0; _n78=0; _extra_nr="" ;;
                     n[0-9]*)
                         local _nn="${_item5#n}"
-                        if [[ "$_nn" =~ ^[0-9]+$ ]] && [ "$((10#$_nn))" -ge 1 ] && [ "$((10#$_nn))" -le 255 ]; then
+                        if [[ "$_nn" =~ ^[0-9]{1,3}$ ]] && [ "$((10#$_nn))" -ge 1 ] && [ "$((10#$_nn))" -le 255 ]; then
                             _nn=$((10#$_nn))
                             case "$_nn" in
                                 1)  _n1=$((1 - _n1)) ;;
@@ -788,6 +839,7 @@ prompt_band_builder() {
                         CUSTOM_NR5G_NSA=""
                     fi
                     ;;
+                *) ;;
             esac
         fi
 
@@ -803,6 +855,7 @@ prompt_band_builder() {
         read_tty _ok_custom $'\n  Confirm this band selection? [Y/n]: ' || return 1
         case "${_ok_custom:-Y}" in
             [Yy]|"") return 0 ;;
+            *) ;;
         esac
     done
 }

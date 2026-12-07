@@ -41,7 +41,7 @@ if ! validate_ip "$U5G_IP"; then
 fi
 validate_ip "$U5G_IP" || { log "ERROR: no valid U5G-Max IP found — aborting"; exit 1; }
 
-SSH_OPTS=(-i "$SSH_KEY" -o BatchMode=yes -o ConnectTimeout=10 -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$KNOWN_HOSTS")
+SSH_OPTS=(-i "$SSH_KEY" -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=10 -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$KNOWN_HOSTS")
 
 # Send reboot command
 log "Sending reboot command to U5G-Max at $U5G_IP..."
@@ -49,15 +49,22 @@ _rout=$(mktemp "$TMP_DIR/.reboot-out-XXXXXX")
 _rerr=$(mktemp "$TMP_DIR/.reboot-err-XXXXXX")
 lib_register_tmp "$_rout" "$_rerr"
 
-printf '{"method":"reboot"}\n' | _ssh_bg "$_rout" "$_rerr" "${SSH_OPTS[@]}" "${SSH_USER}@${U5G_IP}" "uiwwand-ctl" || true
+_ssh_bg "$_rout" "$_rerr" "${SSH_OPTS[@]}" "${SSH_USER}@${U5G_IP}" "uiwwand-ctl" <<< '{"method":"reboot"}' || true
 _resp=$(cat "$_rout" 2>/dev/null || true)
 
-if printf '%s' "$_resp" | grep -q '"result"'; then
+if json_result_ok "$_resp"; then
     log "Reboot command accepted via uiwwand-ctl"
 else
     log "uiwwand-ctl reboot did not confirm (response: $(strip_nonprintable "${_resp:-empty}")) — trying SSH reboot..."
-    printf '' | _ssh_bg "$_rout" "$_rerr" "${SSH_OPTS[@]}" "${SSH_USER}@${U5G_IP}" "reboot" || true
-    log "SSH reboot command sent"
+    if _ssh_bg "$_rout" "$_rerr" "${SSH_OPTS[@]}" "${SSH_USER}@${U5G_IP}" "reboot" < /dev/null; then
+        log "SSH reboot command sent"
+    else
+        _rem_err=$(strip_nonprintable "$(tail -n 1 "$_rerr" 2>/dev/null || true)")
+        rm -f "$_rout" "$_rerr"
+        lib_unregister_tmp "$_rout" "$_rerr"
+        log "ERROR: SSH reboot failed${_rem_err:+ ($_rem_err)} — aborting scheduled reboot"
+        exit 1
+    fi
 fi
 rm -f "$_rout" "$_rerr"
 lib_unregister_tmp "$_rout" "$_rerr"

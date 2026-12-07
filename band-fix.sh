@@ -48,9 +48,6 @@ rotate_log() {
 _update_known_hosts() {
     local _old="$1" _new="$2" _kh
     log "IP changed (${_old:-none} -> $_new) — updating known_hosts..."
-    if [ -f "$KNOWN_HOSTS" ] && [ -n "$_old" ]; then
-        ssh-keygen -R "$_old" -f "$KNOWN_HOSTS" 2>/dev/null || true
-    fi
     _kh=$(mktemp "$TMP_DIR/.kh-XXXXXX")
     lib_register_tmp "$_kh"
     if ! _keyscan_bg "$_new" "$_kh"; then
@@ -62,7 +59,7 @@ _update_known_hosts() {
     mv "$_kh" "$KNOWN_HOSTS"
     chmod 600 "$KNOWN_HOSTS"
     lib_unregister_tmp "$_kh"
-    printf '%s\n' "$_new" | config_write_atomic "$LAST_IP_FILE"
+    config_write_atomic "$LAST_IP_FILE" <<< "$_new"
     return 0
 }
 
@@ -135,7 +132,7 @@ _reinstall_key() {
     mv "$_kh" "$KNOWN_HOSTS"
     chmod 600 "$KNOWN_HOSTS"
     lib_unregister_tmp "$_kh"
-    printf '%s\n' "$_ip" | config_write_atomic "$LAST_IP_FILE"
+    config_write_atomic "$LAST_IP_FILE" <<< "$_ip"
 
     local _pk_err=""
     if ! modem_install_pubkey "$SSH_USER" "$_ip" "$_pass" _pk_err; then
@@ -152,23 +149,12 @@ _uiwwand_call() {
     _out=$(mktemp "$TMP_DIR/.ctl-out-XXXXXX")
     _err=$(mktemp "$TMP_DIR/.ctl-err-XXXXXX")
     lib_register_tmp "$_out" "$_err"
-    printf '%s\n' "$_payload" | _ssh_bg "$_out" "$_err" "${SSH_OPTS[@]}" "${SSH_USER}@${U5G_IP}" "uiwwand-ctl" || _rc=$?
+    _ssh_bg "$_out" "$_err" "${SSH_OPTS[@]}" "${SSH_USER}@${U5G_IP}" "uiwwand-ctl" <<< "$_payload" || _rc=$?
     _UIWWAND_OUT=$(cat "$_out" 2>/dev/null || true)
     _UIWWAND_ERR=$(strip_nonprintable "$(tail -n 1 "$_err" 2>/dev/null || true)")
     rm -f "$_out" "$_err"
     lib_unregister_tmp "$_out" "$_err"
     return "$_rc"
-}
-
-_json_result_ok() {
-    printf '%s' "${1:-}" | python3 -c '
-import json, sys
-try:
-    d = json.load(sys.stdin)
-    sys.exit(0 if isinstance(d, dict) and isinstance(d.get("result"), dict) and not d.get("error") else 1)
-except Exception:
-    sys.exit(1)
-' 2>/dev/null
 }
 
 check_compliance() {
@@ -218,13 +204,15 @@ except Exception as e:
 ensure_tmp_dir
 
 LOCK_ACQUIRED=0
+LOCK_USE_FLOCK=0
 LOCK_BASE="/run"
 [ -d "$LOCK_BASE" ] && [ -w "$LOCK_BASE" ] || LOCK_BASE="$TMP_DIR"
 LOCK_DIR="${LOCK_BASE}/${APP_NAME}.lock"
+LOCK_FILE="${LOCK_BASE}/${APP_NAME}.flock"
 
 cleanup() {
     lib_cleanup_tmp
-    if [ "$LOCK_ACQUIRED" -eq 1 ] && [ -n "${LOCK_DIR:-}" ]; then
+    if [ "$LOCK_USE_FLOCK" -eq 0 ] && [ "$LOCK_ACQUIRED" -eq 1 ] && [ -n "${LOCK_DIR:-}" ]; then
         rm -rf -- "${LOCK_DIR:?}" 2>/dev/null || true
     fi
 }
@@ -234,30 +222,40 @@ for _req_cmd in ssh ssh-keygen ssh-keyscan python3; do
     command -v "$_req_cmd" >/dev/null 2>&1 || die "Required command not found: $_req_cmd"
 done
 
-if ! mkdir "$LOCK_DIR" 2>/dev/null; then
-    _lock_pid=""
-    if [ -f "$LOCK_DIR/pid" ]; then
-        _lock_pid=$(cat "$LOCK_DIR/pid" 2>/dev/null || true)
-    fi
-    if [ -z "$_lock_pid" ]; then
-        sleep 1
-        if [ -f "$LOCK_DIR/pid" ]; then
-            _lock_pid=$(cat "$LOCK_DIR/pid" 2>/dev/null || true)
-        fi
-    fi
-    if [[ "$_lock_pid" =~ ^[0-9]+$ ]] && [ "$_lock_pid" -gt 0 ] && kill -0 "$_lock_pid" 2>/dev/null; then
-        log "Another instance is running (pid $_lock_pid) — exiting"
-        exit "$EXIT_RETRY"
-    fi
-    log "Removing stale lock ($LOCK_DIR)"
-    rm -rf -- "${LOCK_DIR:?}" 2>/dev/null || true
-    if ! mkdir "$LOCK_DIR" 2>/dev/null; then
+if command -v flock >/dev/null 2>&1; then
+    LOCK_USE_FLOCK=1
+    exec 9>"$LOCK_FILE"
+    if ! flock -n 9; then
         log "Another instance is running — exiting"
         exit "$EXIT_RETRY"
     fi
+    LOCK_ACQUIRED=1
+else
+    if ! mkdir "$LOCK_DIR" 2>/dev/null; then
+        _lock_pid=""
+        if [ -f "$LOCK_DIR/pid" ]; then
+            _lock_pid=$(cat "$LOCK_DIR/pid" 2>/dev/null || true)
+        fi
+        if [ -z "$_lock_pid" ]; then
+            sleep 1
+            if [ -f "$LOCK_DIR/pid" ]; then
+                _lock_pid=$(cat "$LOCK_DIR/pid" 2>/dev/null || true)
+            fi
+        fi
+        if [[ "$_lock_pid" =~ ^[0-9]+$ ]] && [ "$_lock_pid" -gt 0 ] && kill -0 "$_lock_pid" 2>/dev/null; then
+            log "Another instance is running (pid $_lock_pid) — exiting"
+            exit "$EXIT_RETRY"
+        fi
+        log "Removing stale lock ($LOCK_DIR)"
+        rm -rf -- "${LOCK_DIR:?}" 2>/dev/null || true
+        if ! mkdir "$LOCK_DIR" 2>/dev/null; then
+            log "Another instance is running — exiting"
+            exit "$EXIT_RETRY"
+        fi
+    fi
+    LOCK_ACQUIRED=1
+    printf '%s\n' "$$" > "$LOCK_DIR/pid"
 fi
-LOCK_ACQUIRED=1
-printf '%s\n' "$$" > "$LOCK_DIR/pid"
 
 rotate_log
 
@@ -265,6 +263,7 @@ rotate_log
 [ -f "$CONFIG" ] || die "Config not found: $CONFIG (run install.sh first)"
 # shellcheck source=/dev/null
 source "$CONFIG"
+refresh_repo_urls
 : "${SSH_USER:?CONFIG missing SSH_USER}"
 validate_ssh_user "$SSH_USER" || die "Invalid SSH_USER in config"
 resolve_band_config || die "No valid bands configured in $CONFIG (run '${APP_NAME} bands' or install.sh)"
@@ -292,7 +291,7 @@ else
     _update_known_hosts "" "$U5G_IP" || die "Could not scan SSH host key for $U5G_IP"
 fi
 
-SSH_OPTS=(-i "$SSH_KEY" -o BatchMode=yes -o ConnectTimeout=10 -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$KNOWN_HOSTS")
+SSH_OPTS=(-i "$SSH_KEY" -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=10 -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$KNOWN_HOSTS")
 
 # --- Verify SSH connectivity & self-heal if needed ---
 log_step "Checking SSH connectivity..."
@@ -300,7 +299,7 @@ _chk_out=$(mktemp "$TMP_DIR/.chk-out-XXXXXX")
 _chk_err=$(mktemp "$TMP_DIR/.chk-err-XXXXXX")
 lib_register_tmp "$_chk_out" "$_chk_err"
 
-if ! printf '' | _ssh_bg "$_chk_out" "$_chk_err" "${SSH_OPTS[@]}" "${SSH_USER}@${U5G_IP}" "exit 0"; then
+if ! _ssh_bg "$_chk_out" "$_chk_err" "${SSH_OPTS[@]}" "${SSH_USER}@${U5G_IP}" "exit 0" < /dev/null; then
     _ssh_emsg=$(strip_nonprintable "$(tail -n 1 "$_chk_err" 2>/dev/null || true)")
     log "SSH failed at $U5G_IP${_ssh_emsg:+ ($_ssh_emsg)} — polling UniFi DB for updated IP..."
     _fresh="" _poll=1 _ssh_target_changed=0
@@ -332,12 +331,12 @@ if ! printf '' | _ssh_bg "$_chk_out" "$_chk_err" "${SSH_OPTS[@]}" "${SSH_USER}@$
 
     _ssh_ready=0
     if [ "$_ssh_target_changed" -eq 1 ]; then
-        printf '' | _ssh_bg "$_chk_out" "$_chk_err" "${SSH_OPTS[@]}" "${SSH_USER}@${U5G_IP}" "exit 0" && _ssh_ready=1 || true
+        _ssh_bg "$_chk_out" "$_chk_err" "${SSH_OPTS[@]}" "${SSH_USER}@${U5G_IP}" "exit 0" < /dev/null && _ssh_ready=1 || true
     fi
 
     if [ "$_ssh_ready" -eq 0 ]; then
         if _reinstall_key "$U5G_IP"; then
-            if ! printf '' | _ssh_bg "$_chk_out" "$_chk_err" "${SSH_OPTS[@]}" "${SSH_USER}@${U5G_IP}" "exit 0"; then
+            if ! _ssh_bg "$_chk_out" "$_chk_err" "${SSH_OPTS[@]}" "${SSH_USER}@${U5G_IP}" "exit 0" < /dev/null; then
                 _ssh_emsg=$(strip_nonprintable "$(tail -n 1 "$_chk_err" 2>/dev/null || true)")
                 rm -f "$_chk_out" "$_chk_err"
                 lib_unregister_tmp "$_chk_out" "$_chk_err"
@@ -388,7 +387,7 @@ log_step "ICCID: $ICCID"
 _cached_iccid=""
 [ -f "$ICCID_CACHE_FILE" ] && _cached_iccid=$(strip_nonprintable "$(cat "$ICCID_CACHE_FILE" 2>/dev/null || true)")
 if [ "$_cached_iccid" != "$ICCID" ]; then
-    printf '%s\n' "$ICCID" | config_write_atomic "$ICCID_CACHE_FILE"
+    config_write_atomic "$ICCID_CACHE_FILE" <<< "$ICCID"
 fi
 
 # --- Fetch current band configuration ---
@@ -411,7 +410,7 @@ RAT_MODE=$(strip_nonprintable "$RAT_MODE")
 if [ "$RAT_MODE" = "WCDMA" ]; then
     log "WARNING: WCDMA detected — modem stuck on 3G, forcing reregistration to $REQUIRED_MODE"
     _uiwwand_call "$(printf '{"method":"set-radio-pref","params":{"iccid":"%s","mode":"%s"}}' "$ICCID" "$REQUIRED_MODE")" || true
-    if _json_result_ok "$_UIWWAND_OUT"; then
+    if json_result_ok "$_UIWWAND_OUT"; then
         log "SUCCESS: RAT mode reconfiguration triggered"
     else
         log "WARNING: Unexpected RAT recovery response: $_UIWWAND_OUT"
@@ -445,6 +444,10 @@ if [ "$RAT_MODE" = "WCDMA" ]; then
 fi
 
 # --- Compliance check ---
+if ! json_result_ok "$CURRENT"; then
+    log "WARNING: Unexpected get-radio-pref response (will retry): $CURRENT"
+    exit "$EXIT_RETRY"
+fi
 MISMATCHES=$(check_compliance "$CURRENT") || die "Could not parse get-radio-pref JSON response"
 if [ -z "$MISMATCHES" ]; then
     log "OK: Band configuration matches (${BAND_SUMMARY}) — nothing to do ($U5G_IP)"
@@ -471,7 +474,7 @@ else
 fi
 
 _uiwwand_call "$PAYLOAD" || die "set-radio-pref command failed${_UIWWAND_ERR:+ ($_UIWWAND_ERR)}"
-if _json_result_ok "$_UIWWAND_OUT"; then
+if json_result_ok "$_UIWWAND_OUT"; then
     log "SUCCESS: Band configuration applied"
 else
     die "Unexpected response from set-radio-pref: $_UIWWAND_OUT"

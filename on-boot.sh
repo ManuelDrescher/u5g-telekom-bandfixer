@@ -24,6 +24,7 @@ ensure_tmp_dir
 if [ -f "$CONFIG" ]; then
     # shellcheck source=/dev/null
     source "$CONFIG" 2>/dev/null || true
+    refresh_repo_urls
     resolve_band_config 2>/dev/null || true
 fi
 
@@ -44,12 +45,18 @@ if [ ! -f "$REBOOT_CRON_FILE" ] && [ -n "${REBOOT_TIME:-}" ] && [ -n "${REBOOT_S
         _m=$(printf '%s' "$REBOOT_TIME" | cut -d: -f2)
         _tz=$(date +%Z)
         if [ "$REBOOT_SCHEDULE" = "daily" ]; then
-            printf 'SHELL=/bin/bash\nPATH=/usr/local/sbin:/usr/local/bin:/sbin:/bin:/usr/sbin:/usr/bin\n%s %s * * * root %s/reboot-modem.sh >> %s 2>&1\n' \
-                "$_m" "$_h" "$DATA_DIR" "$LOG_FILE" | write_cron_atomic "$REBOOT_CRON_FILE"
+            write_cron_atomic "$REBOOT_CRON_FILE" << EOF
+SHELL=/bin/bash
+PATH=/usr/local/sbin:/usr/local/bin:/sbin:/bin:/usr/sbin:/usr/bin
+${_m} ${_h} * * * root ${DATA_DIR}/reboot-modem.sh >> ${LOG_FILE} 2>&1
+EOF
             log "Reboot schedule restored: daily $REBOOT_TIME ($_tz)"
         elif [ "$REBOOT_SCHEDULE" = "weekly" ] && validate_reboot_days "${REBOOT_DAYS:-}"; then
-            printf 'SHELL=/bin/bash\nPATH=/usr/local/sbin:/usr/local/bin:/sbin:/bin:/usr/sbin:/usr/bin\n%s %s * * %s root %s/reboot-modem.sh >> %s 2>&1\n' \
-                "$_m" "$_h" "$REBOOT_DAYS" "$DATA_DIR" "$LOG_FILE" | write_cron_atomic "$REBOOT_CRON_FILE"
+            write_cron_atomic "$REBOOT_CRON_FILE" << EOF
+SHELL=/bin/bash
+PATH=/usr/local/sbin:/usr/local/bin:/sbin:/bin:/usr/sbin:/usr/bin
+${_m} ${_h} * * ${REBOOT_DAYS} root ${DATA_DIR}/reboot-modem.sh >> ${LOG_FILE} 2>&1
+EOF
             log "Reboot schedule restored: weekly ($REBOOT_DAYS) $REBOOT_TIME ($_tz)"
         fi
     else
@@ -60,9 +67,10 @@ fi
 # Restore CLI binary from /data/ (or GitHub fallback with syntax validation)
 CLI_SRC="$DATA_DIR/u5gmax-bandfixer.sh"
 if [ ! -f "$CLI_DEST" ]; then
-    mkdir -p "$(dirname "$CLI_DEST")"
+    _cli_dir=$(dirname "$CLI_DEST")
+    mkdir -p "$_cli_dir"
     if [ -f "$CLI_SRC" ]; then
-        _cli_tmp=$(mktemp "$TMP_DIR/.cli-XXXXXX")
+        _cli_tmp=$(mktemp "${_cli_dir}/.u5gmax-cli-XXXXXX")
         lib_register_tmp "$_cli_tmp"
         cp "$CLI_SRC" "$_cli_tmp"
         chmod 755 "$_cli_tmp"
@@ -106,6 +114,9 @@ while [ "$SECONDS" -lt "$_max_wait" ]; do
             if [ "$_bf_rc" -eq 0 ]; then
                 log "Boot fix applied successfully (total ${SECONDS}s)"
                 exit 0
+            elif [ "$_bf_rc" -eq 1 ]; then
+                log "ERROR: band-fix exited with fatal error (exit 1) — aborting boot poll (check logs)"
+                exit 1
             fi
             log "band-fix not ready yet (exit $_bf_rc, ${SECONDS}s elapsed) — retrying in 15s..."
             sleep 15

@@ -15,7 +15,7 @@ CONFIG="$DATA_DIR/config"
 [ "$(id -u)" -eq 0 ] || { echo "Must be run as root." >&2; exit 1; }
 
 cleanup_uninstaller() {
-    if [ "$(type -t lib_cleanup_tmp)" = "function" ]; then
+    if declare -F lib_cleanup_tmp >/dev/null 2>&1; then
         lib_cleanup_tmp
     fi
 }
@@ -49,7 +49,7 @@ if [ -f "$DATA_DIR/lib.sh" ] && [ -f "$CONFIG" ] && [ -f "$SSH_KEY" ] && [ -f "$
                 KEY=$(cat)
                 [ -n "$KEY" ] || exit 1
                 for f in "$HOME/.ssh/authorized_keys" /etc/dropbear/authorized_keys; do
-                    if [ -f "$f" ]; then
+                    if [ -f "$f" ] && [ -w "$f" ]; then
                         tmp="${f}.tmp.$$"
                         if grep -vF -- "$KEY" "$f" > "$tmp"; then
                             :
@@ -65,13 +65,14 @@ if [ -f "$DATA_DIR/lib.sh" ] && [ -f "$CONFIG" ] && [ -f "$SSH_KEY" ] && [ -f "$
                     fi
                 done
             '
-            if printf '%s\n' "$PUB_KEY" | _ssh_bg "$_un_out" "$_un_err" \
+            if _ssh_bg "$_un_out" "$_un_err" \
                 -i "$SSH_KEY" \
+                -o IdentitiesOnly=yes \
                 -o BatchMode=yes \
                 -o ConnectTimeout=10 \
                 -o StrictHostKeyChecking=yes \
                 -o "UserKnownHostsFile=$KNOWN_HOSTS" \
-                "${SSH_USER}@${U5G_IP}" "$_rm_cmd"; then
+                "${SSH_USER}@${U5G_IP}" "$_rm_cmd" <<< "$PUB_KEY"; then
                 echo "SSH key removed from U5G-Max"
             else
                 echo "Warning: could not remove key from U5G-Max (modem offline?)"

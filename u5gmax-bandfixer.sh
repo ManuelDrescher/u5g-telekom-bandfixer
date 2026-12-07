@@ -17,20 +17,23 @@ fi
 # shellcheck source=lib.sh
 source "$DATA_DIR/lib.sh"
 trap 'lib_cleanup_tmp' EXIT INT TERM
+ensure_tmp_dir
 
 BAND_FIX="$DATA_DIR/band-fix.sh"
+INTERACTIVE=0
 
 R='\033[0;31m'; G='\033[0;32m'; Y='\033[1;33m'
 C='\033[0;36m'; W='\033[1;37m'; NC='\033[0m'; BOLD='\033[1m'
 
 die()   { printf '%b✗ ERROR: %s%b\n' "$R" "$*" "$NC" >&2; exit 1; }
-pause() { local _p; read_tty _p $'\nPress Enter to continue...' || true; }
+pause() { [ "${INTERACTIVE:-0}" -eq 1 ] || return 0; local _p; read_tty _p $'\nPress Enter to continue...' || true; }
 
 load_config() {
     local _allow_empty="${1:-}"
     [ -f "$CONFIG" ] || die "Not installed ($CONFIG missing). Run install.sh first."
     # shellcheck source=/dev/null
     source "$CONFIG"
+    refresh_repo_urls
     : "${SSH_USER:?CONFIG missing SSH_USER}"
     validate_ssh_user "$SSH_USER" || die "Invalid SSH_USER in config."
     if [ "$_allow_empty" = "--allow-unconfigured" ]; then
@@ -43,6 +46,7 @@ load_config() {
 if [ -f "$CONFIG" ]; then
     # shellcheck source=/dev/null
     source "$CONFIG" 2>/dev/null || true
+    refresh_repo_urls
     resolve_band_config 2>/dev/null || true
     ensure_db_backend 2>/dev/null || true
 fi
@@ -135,6 +139,7 @@ _weekday_label() {
         case "$_tok" in
             1) _mon=1 ;; 2) _tue=1 ;; 3) _wed=1 ;; 4) _thu=1 ;;
             5) _fri=1 ;; 6) _sat=1 ;; 0) _sun=1 ;;
+            *) ;;
         esac
     done
     local _out=""
@@ -190,14 +195,15 @@ refresh_signal_summary() {
         SIGNAL_SUMMARY="${Y}unavailable${NC}"
         return 0
     fi
+    ensure_tmp_dir
     local _sout _serr
     _sout=$(mktemp "$TMP_DIR/.sig-out-XXXXXX")
     _serr=$(mktemp "$TMP_DIR/.sig-err-XXXXXX")
     lib_register_tmp "$_sout" "$_serr"
-    printf '{"method":"get-radio-status"}\n' | _ssh_bg "$_sout" "$_serr" \
-        -i "$SSH_KEY" -o BatchMode=yes -o ConnectTimeout=5 \
+    _ssh_bg "$_sout" "$_serr" \
+        -i "$SSH_KEY" -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=5 \
         -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$KNOWN_HOSTS" \
-        "${SSH_USER}@${ip}" uiwwand-ctl || true
+        "${SSH_USER}@${ip}" uiwwand-ctl <<< '{"method":"get-radio-status"}' || true
     raw=$(cat "$_sout" 2>/dev/null || true)
     rm -f "$_sout" "$_serr"
     lib_unregister_tmp "$_sout" "$_serr"
@@ -209,17 +215,19 @@ refresh_signal_summary() {
 import json, sys
 try:
     d = json.load(sys.stdin)["result"]
+    mode = d.get("mode", "?")
+    nr, lte = [], []
+    for c in d.get("ca-nr") or []:
+        if isinstance(c, dict) and "band" in c:
+            b = "n" + str(c["band"])
+            if b not in nr: nr.append(b)
+    for c in d.get("ca-lte") or []:
+        if isinstance(c, dict) and "band" in c:
+            b = "B" + str(c["band"])
+            if b not in lte: lte.append(b)
 except Exception:
     print("unavailable")
     sys.exit()
-mode = d.get("mode", "?")
-nr, lte = [], []
-for c in d.get("ca-nr") or []:
-    b = "n" + str(c["band"])
-    if b not in nr: nr.append(b)
-for c in d.get("ca-lte") or []:
-    b = "B" + str(c["band"])
-    if b not in lte: lte.append(b)
 pct = d.get("signal-percent")
 desc = (d.get("signal", "") or "").split(" signal")[0]
 parts = []
@@ -269,13 +277,13 @@ print_header() {
     printf '  %bU5G-Max IP:%b   %b\n' "$W" "$NC" "$u5g_ip"
     printf '  %bCron:%b         %s\n' "$W" "$NC" "$cron"
     printf '  %bLast run:%b     %s\n' "$W" "$NC" "$last_run"
-    printf '  %bResult:%b       %b\n' "$W" "$NC" "$result"
+    printf '  %bResult:%b       %s\n' "$W" "$NC" "$result"
     if [ "$SIGNAL_OK" -eq 1 ]; then
         printf '  %bSignal/Band:%b  %s\n' "$W" "$NC" "$SIGNAL_SUMMARY"
     else
         printf '  %bSignal/Band:%b  %b\n' "$W" "$NC" "$SIGNAL_SUMMARY"
     fi
-    printf '  %bReboot:%b       %b\n' "$W" "$NC" "$reboot_status"
+    printf '  %bReboot:%b       %s\n' "$W" "$NC" "$reboot_status"
     printf '%b' "$C"
     printf '╠════════════════════════════════════════════════════╣\n'
     printf '%b' "$NC"
@@ -319,7 +327,7 @@ action_band_status() {
     u5g_ip=$(get_ip)
     [ -n "$u5g_ip" ] || { printf '\n%bU5G-Max not found in UniFi database.%b\n' "$R" "$NC"; pause; return; }
 
-    local -a ssh_opts=(-i "$SSH_KEY" -o BatchMode=yes -o ConnectTimeout=10 -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$KNOWN_HOSTS")
+    local -a ssh_opts=(-i "$SSH_KEY" -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=10 -o ServerAliveInterval=5 -o ServerAliveCountMax=3 -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$KNOWN_HOSTS")
 
     printf '\n%bQuerying U5G-Max (%s)...%b\n' "$Y" "$u5g_ip" "$NC"
     if ! ssh "${ssh_opts[@]}" "${SSH_USER}@${u5g_ip}" "exit 0" < /dev/null 2>/dev/null; then
@@ -331,7 +339,7 @@ action_band_status() {
         esac
         load_config
         u5g_ip=$(get_ip)
-        if ! ssh "${ssh_opts[@]}" "${SSH_USER}@${u5g_ip}" "exit 0" < /dev/null 2>/dev/null; then
+        if [ -z "$u5g_ip" ] || ! ssh "${ssh_opts[@]}" "${SSH_USER}@${u5g_ip}" "exit 0" < /dev/null 2>/dev/null; then
             printf '%bSSH still unreachable.%b\n' "$R" "$NC"
             pause; return
         fi
@@ -453,6 +461,7 @@ action_configure_bands() {
     read_tty _run "  Apply band fix now? [Y/n]: " || return
     case "${_run:-Y}" in
         [Yy]|"") action_force_check ;;
+        *) ;;
     esac
 }
 
@@ -506,7 +515,7 @@ action_reinstall_key() {
 
     if modem_install_pubkey "$SSH_USER" "$u5g_ip" "$SSH_PASS" _pk_err; then
         printf '%b✓ SSH key reinstalled successfully.%b\n' "$G" "$NC"
-        printf '%s\n' "$u5g_ip" | config_write_atomic "$LAST_IP_FILE"
+        config_write_atomic "$LAST_IP_FILE" <<< "$u5g_ip"
     else
         printf '%b✗ Failed%s — check connectivity and SSH credentials.%b\n' \
             "$R" "${_pk_err:+ ($_pk_err)}" "$NC"
@@ -523,7 +532,7 @@ action_schedule_reboot() {
         if [ "${REBOOT_SCHEDULE:-}" = "weekly" ]; then
             printf "\nCurrently scheduled: weekly %s %s (%s)\n\n" "$(_weekday_label "${REBOOT_DAYS:-}")" "$REBOOT_TIME" "$_tz"
         else
-            printf "\nCurrently scheduled: %s %s (%s)\n\n" "$REBOOT_SCHEDULE" "$REBOOT_TIME" "$_tz"
+            printf "\nCurrently scheduled: %s %s (%s)\n\n" "${REBOOT_SCHEDULE:-unknown}" "$REBOOT_TIME" "$_tz"
         fi
         printf "  1) Cancel scheduled reboot\n"
         printf "  2) Change time\n"
@@ -563,7 +572,7 @@ action_schedule_reboot() {
         esac
     fi
 
-    if [ "$_rsched" = "weekly" ] && [ "${_sub:-}" != "2" ]; then
+    if [ "$_rsched" = "weekly" ] && { [ "${_sub:-}" != "2" ] || ! validate_reboot_days "$_rdays"; }; then
         printf "\n  Select day(s), comma-separated (e.g. 7 or 1,4):\n"
         printf "    1) Monday   2) Tuesday  3) Wednesday  4) Thursday\n"
         printf "    5) Friday   6) Saturday 7) Sunday\n\n"
@@ -580,7 +589,10 @@ action_schedule_reboot() {
     if [ -z "$_rtime" ]; then
         printf "\n  Current system time: %s\n" "$(date '+%H:%M %Z')"
         read_tty _rtime "  Reboot time (HH:MM, $_tz): " || return
-        case "$_rtime" in [0-9]:*) _rtime="0$_rtime" ;; esac
+        case "$_rtime" in
+            [0-9]:*) _rtime="0$_rtime" ;;
+            *) ;;
+        esac
         if ! validate_reboot_time "$_rtime"; then
             printf '\n%bInvalid time format (use HH:MM, e.g. 04:00).%b\n' "$R" "$NC"
             pause; return
@@ -601,20 +613,31 @@ action_schedule_reboot() {
         _now_hm=$(date +%H%M)
         _req_hm=$(printf '%s' "$_rtime" | tr -d :)
         if [ "$((10#$_req_hm))" -gt "$((10#$_now_hm))" ]; then
-            _d=$(date +%d); _mo=$(date +%m); _lbl="today"
+            read -r _d _mo <<< "$(date '+%d %m')"
+            _lbl="today"
         else
-            _d=$(date -d "+1 day" +%d); _mo=$(date -d "+1 day" +%m); _lbl="tomorrow"
+            read -r _d _mo <<< "$(date -d '+1 day' '+%d %m')"
+            _lbl="tomorrow"
         fi
-        printf 'SHELL=/bin/bash\nPATH=/usr/local/sbin:/usr/local/bin:/sbin:/bin:/usr/sbin:/usr/bin\n%s %s %s %s * root %s/reboot-modem.sh >> %s 2>&1\n' \
-            "$_m" "$_h" "$_d" "$_mo" "$DATA_DIR" "$LOG_FILE" | write_cron_atomic "$REBOOT_CRON_FILE"
+        write_cron_atomic "$REBOOT_CRON_FILE" << EOF
+SHELL=/bin/bash
+PATH=/usr/local/sbin:/usr/local/bin:/sbin:/bin:/usr/sbin:/usr/bin
+${_m} ${_h} ${_d} ${_mo} * root ${DATA_DIR}/reboot-modem.sh >> ${LOG_FILE} 2>&1
+EOF
         printf '\n%b✓ Reboot scheduled: %s %s (%s) — once%b\n' "$G" "$_lbl" "$_rtime" "$_tz" "$NC"
     elif [ "$_rsched" = "weekly" ]; then
-        printf 'SHELL=/bin/bash\nPATH=/usr/local/sbin:/usr/local/bin:/sbin:/bin:/usr/sbin:/usr/bin\n%s %s * * %s root %s/reboot-modem.sh >> %s 2>&1\n' \
-            "$_m" "$_h" "$_rdays" "$DATA_DIR" "$LOG_FILE" | write_cron_atomic "$REBOOT_CRON_FILE"
+        write_cron_atomic "$REBOOT_CRON_FILE" << EOF
+SHELL=/bin/bash
+PATH=/usr/local/sbin:/usr/local/bin:/sbin:/bin:/usr/sbin:/usr/bin
+${_m} ${_h} * * ${_rdays} root ${DATA_DIR}/reboot-modem.sh >> ${LOG_FILE} 2>&1
+EOF
         printf '\n%b✓ Reboot scheduled: weekly %s %s (%s)%b\n' "$G" "$(_weekday_label "$_rdays")" "$_rtime" "$_tz" "$NC"
     else
-        printf 'SHELL=/bin/bash\nPATH=/usr/local/sbin:/usr/local/bin:/sbin:/bin:/usr/sbin:/usr/bin\n%s %s * * * root %s/reboot-modem.sh >> %s 2>&1\n' \
-            "$_m" "$_h" "$DATA_DIR" "$LOG_FILE" | write_cron_atomic "$REBOOT_CRON_FILE"
+        write_cron_atomic "$REBOOT_CRON_FILE" << EOF
+SHELL=/bin/bash
+PATH=/usr/local/sbin:/usr/local/bin:/sbin:/bin:/usr/sbin:/usr/bin
+${_m} ${_h} * * * root ${DATA_DIR}/reboot-modem.sh >> ${LOG_FILE} 2>&1
+EOF
         printf '\n%b✓ Reboot scheduled: daily %s (%s)%b\n' "$G" "$_rtime" "$_tz" "$NC"
     fi
     pause
@@ -623,6 +646,7 @@ action_schedule_reboot() {
 action_diagnostics() {
     printf '\n%b=== System Diagnostics ===%b\n\n' "$Y" "$NC"
     _DETECTED_DB=""
+    ensure_db_backend 2>/dev/null || true
     local _db _ip _model _user _en _cfg_perm
     _db=$(db_backend_label)
     printf "  Repository:     %s\n" "$REPO_RAW_BASE"
@@ -640,7 +664,7 @@ action_diagnostics() {
         printf "  Config mode:    %s (expected: 600)\n" "$_cfg_perm"
     fi
     if validate_ip "$_ip" && [ -f "$SSH_KEY" ] && [ -f "$KNOWN_HOSTS" ] && [ -n "${SSH_USER:-}" ]; then
-        if ssh -i "$SSH_KEY" -o BatchMode=yes -o ConnectTimeout=5 -o StrictHostKeyChecking=yes \
+        if ssh -i "$SSH_KEY" -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=5 -o ServerAliveInterval=5 -o ServerAliveCountMax=3 -o StrictHostKeyChecking=yes \
                -o "UserKnownHostsFile=$KNOWN_HOSTS" "${SSH_USER}@${_ip}" "exit 0" < /dev/null 2>/dev/null; then
             printf '  SSH test:       %b✓ OK%b\n' "$G" "$NC"
         else
@@ -678,9 +702,10 @@ action_update() {
             mv "${_stage}/${_f}" "${DATA_DIR}/${_f}"
             chmod 755 "${DATA_DIR}/${_f}"
         done
-        mkdir -p "$(dirname "$CLI_DEST")"
-        local _cli_tmp
-        _cli_tmp=$(mktemp "$TMP_DIR/.cli-XXXXXX")
+        local _cli_dir _cli_tmp
+        _cli_dir=$(dirname "$CLI_DEST")
+        mkdir -p "$_cli_dir"
+        _cli_tmp=$(mktemp "${_cli_dir}/.u5gmax-cli-XXXXXX")
         lib_register_tmp "$_cli_tmp"
         cp "${DATA_DIR}/u5gmax-bandfixer.sh" "$_cli_tmp"
         chmod 755 "$_cli_tmp"
@@ -744,6 +769,7 @@ if [ $# -gt 0 ]; then
 fi
 
 # --- Interactive main loop ---
+INTERACTIVE=1
 CHOICE=""
 refresh_signal_summary
 while true; do
