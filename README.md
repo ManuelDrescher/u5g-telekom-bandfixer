@@ -25,7 +25,7 @@
 Works natively with both newer UniFi Network versions (PostgreSQL) and older versions (MongoDB) — the right database backend is detected automatically.
 
 > [!NOTE]
-> **Works with any mobile carrier** using the built-in **Interactive Band Builder** (supporting quick-toggle bands as well as any custom LTE `b<num>` or 5G `n<num>` band).
+> **Works with any mobile carrier** using the built-in **Interactive Band Builder** (supporting quick-toggle bands as well as any custom LTE `b` or 5G `n` band).
 >
 > **Important:** Before making any band changes, it is strongly recommended to check which frequency bands are supported by your mobile carrier **and** which bands your local cell tower actually provides — otherwise you risk losing connectivity. Don't worry if this happens: simply run `u5gmax-bandfixer bands` and switch to a band configuration that works with your local tower. A helpful tool for checking local towers and bands is [CellMapper](https://www.cellmapper.net/).
 
@@ -33,7 +33,7 @@ Works natively with both newer UniFi Network versions (PostgreSQL) and older ver
 
 ## Why This Exists
 
-On many 5G networks (such as Deutsche Telekom), the 700 MHz band (**n28**, 2×10 MHz) penetrates walls much better than higher-capacity mid-band frequencies. As a result, the UniFi U5G-Max frequently locks onto **n28** for signal strength and stays stuck there, even when faster **n78** (3.6 GHz) or **n1** (2100 MHz) or LTE carrier aggregation (**B1/B3/B7/B32**) are available, resulting in significantly lower throughput.
+On many 5G networks, the 700 MHz band (**n28**, 2×10 MHz) penetrates walls much better than higher-capacity mid-band frequencies. As a result, the UniFi U5G-Max frequently locks onto **n28** for signal strength and stays stuck there, even when faster **n78** (3.6 GHz) or **n1** (2100 MHz) or LTE carrier aggregation (**B1/B3/B7/B32**) are available, resulting in significantly lower throughput.
 
 Enforcing band preferences manually on the U5G-Max is not enough because:
 
