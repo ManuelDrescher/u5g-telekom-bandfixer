@@ -3,7 +3,7 @@
   <tr>
     <td align="center" width="50%">
       <img src="assets/n28_lock.png" alt="" width="100%"><br>
-      <sub><b>4G/LTE with 5G n28 (even though n1 is available, U5G stays stuck on n28)</b></sub>
+      <sub><b>4G/4G/LTEwith 5G n28 (even though n1 is available, U5G stays stuck on n28)</b></sub>
     </td>
     <td align="center" width="50%">
       <img src="assets/n1_lock.png" alt="" width="100%"><br>
@@ -15,11 +15,11 @@
 # u5gmax-bandfixer
 
 > [!IMPORTANT]
-> **LTE Band 1 (2,100 MHz) to 5G n1 migration:**
+> **4G/LTEBand 1 (2,100 MHz) to 5G n1 migration:**
 >
-> LTE Band 1 (2,100 MHz) is still active at select sites. While 4G/5G Dynamic Spectrum Sharing (DSS) on this frequency is currently being shut down to prioritize 5G (n1), pure LTE Band 1 (B1) remains operational at older 4G-only towers, indoor repeaters, and sites awaiting hardware upgrades.
-> At sites where the migration has been completed, LTE Band 1 (B1) is no longer available.
-> Consequently, a sudden drop in bandwidth can occur at a migrated site. In cases where LTE Band 1 (B1) was previously combined with 5G n28 (leaving U5G stuck on n28), the removal of LTE Band 1 (B1) results in an entire frequency band missing afterward.
+> 4G/LTEBand 1 (2,100 MHz) is still active at select sites. While 4G/5G Dynamic Spectrum Sharing (DSS) on this frequency is currently being shut down to prioritize 5G (n1), pure 4G/LTEBand 1 (B1) remains operational at older 4G-only towers, indoor repeaters, and sites awaiting hardware upgrades.
+> At sites where the migration has been completed, 4G/LTEBand 1 (B1) is no longer available.
+> Consequently, a sudden drop in bandwidth can occur at a migrated site. In cases where 4G/LTEBand 1 (B1) was previously combined with 5G n28 (leaving U5G stuck on n28), the removal of 4G/LTEBand 1 (B1) results in an entire frequency band missing afterward.
 
 ---
 
@@ -28,7 +28,7 @@
 Works natively with both newer UniFi Network versions (PostgreSQL) and older versions (MongoDB) — the right database backend is detected automatically.
 
 > [!NOTE]
-> **Works with any mobile carrier** using the built-in **Interactive Band Builder** (supporting quick-toggle bands as well as any custom LTE `b` or 5G `n` band).
+> **Works with any mobile carrier** using the built-in **Interactive Band Builder** (supporting quick-toggle bands as well as any custom 4G/LTE`b` or 5G `n` band).
 >
 > **Important:** Before making any band changes, it is strongly recommended to check which frequency bands are supported by your mobile carrier **and** which bands your local cell tower actually provides — otherwise you risk losing connectivity. Don't worry if this happens: simply open the interactive management menu via `u5gmax-bandfixer` (**3) Configure bands**) — or call `u5gmax-bandfixer bands` directly — and switch to a band configuration that works with your local tower. A helpful tool for checking local towers and bands is [CellMapper](https://www.cellmapper.net/).
 
@@ -36,7 +36,7 @@ Works natively with both newer UniFi Network versions (PostgreSQL) and older ver
 
 ## Why This Exists
 
-On many 5G networks, the 700 MHz band (**n28**, 2×10 MHz) penetrates walls much better than higher-capacity mid-band frequencies. As a result, the UniFi U5G-Max frequently locks onto **n28** for signal strength and stays stuck there, even when faster **n78** (3.6 GHz) or **n1** (2100 MHz) or LTE carrier aggregation (**B1/B3/B7/B32**) are available, resulting in significantly lower throughput.
+On many 5G networks, the 700 MHz band (**n28**, 2×10 MHz) penetrates walls much better than higher-capacity mid-band frequencies. As a result, the UniFi U5G-Max frequently locks onto **n28** for signal strength and stays stuck there, even when faster **n78** (3.6 GHz) or **n1** (2100 MHz) or 4G/LTEcarrier aggregation (**B1/B3/B7/B32**) are available, resulting in significantly lower throughput.
 
 Enforcing band preferences manually on the U5G-Max is not enough because:
 
@@ -52,14 +52,14 @@ Enforcing band preferences manually on the U5G-Max is not enough because:
 
 During installation — and at any time afterwards from the interactive management menu (`u5gmax-bandfixer` → **3) Configure bands**, or directly via `u5gmax-bandfixer bands`) — the **Interactive Band Builder** guides you through selecting the exact bands to enforce:
 
-1. **Step 1/2 — LTE Bands:** Toggle common LTE bands (`B1`, `B3`, `B7`, `B8`, `B20`, `B32`), toggle all/none (`a` / `n`), or toggle any additional LTE band via `b` (e.g. `b28`, `b42`).
+1. **Step 1/2 — 4G/LTEBands:** Toggle common 4G/LTEbands (`B1`, `B3`, `B7`, `B8`, `B20`, `B32`), toggle all/none (`a` / `n`), or toggle any additional 4G/LTEband via `b` (e.g. `b28`, `b42`).
 2. **Step 2/2 — 5G NR Bands:** Toggle common 5G bands (`n1`, `n28`, `n78`), add any other band via `n` (e.g. `n3`, `n7`, `n77`), or select none (`n`) for pure 4G/LTE-only mode (`mode=lte`). You can also optionally configure separate band lists for **5G SA** and **5G NSA**.
 
 > If your initial band selection doesn't meet your expectations, don't be discouraged: try testing different band combinations via the interactive management menu (`u5gmax-bandfixer` → **3) Configure bands**, or directly with `u5gmax-bandfixer bands`).
 >
-> In my case, the cell tower provides 4G/LTE + 5G `n1` + `n28` and **no** `n78`. My regular 5G connection gets stuck on `n28`.
+> In my case, the cell tower provides 4G/4G/LTE+ 5G `n1` + `n28` and **no** `n78`. My regular 5G connection gets stuck on `n28`.
 >
-> If I don't disable `n78` in addition to `n28` via the **Interactive Band Builder** (so only `n1` is enabled), the U5G does not negotiate the optimal 4G/LTE carrier aggregation. In other words, even if my cell tower doesn't provide `n78` at all, I still need to disable it in order to achieve full aggregation and bandwidth.
+> If I don't disable `n78` in addition to `n28` via the **Interactive Band Builder** (so only `n1` is enabled), the U5G does not negotiate the optimal 4G/4G/LTEcarrier aggregation. In other words, even if my cell tower doesn't provide `n78` at all, I still need to disable it in order to achieve full aggregation and bandwidth.
 >
 > In summary, some "trial and error" may be required to find the optimal settings for your location (which is also due to the internal modem logic).
 
@@ -119,7 +119,7 @@ All interactive prompts read directly from `/dev/tty`, so the Interactive Band B
 ### What `install.sh` Does
 
 1. Detects your UniFi database backend (PostgreSQL or MongoDB).
-2. Launches the **Interactive Band Builder** so you can choose your LTE and 5G NR bands.
+2. Launches the **Interactive Band Builder** so you can choose your 4G/LTEand 5G NR bands.
 3. Installs `sshpass` if missing.
 4. Reads the UniFi Device SSH username/password and the adopted U5G-Max IP from the database.
 5. Generates a dedicated `ed25519` SSH key pair, scans the modem's host key, and installs the public key on the U5G-Max (`/etc/dropbear/authorized_keys` and `~/.ssh/authorized_keys`).
@@ -137,7 +137,7 @@ The easiest and recommended way to control and monitor `u5gmax-bandfixer` is the
 u5gmax-bandfixer
 ```
 
-It displays a live status dashboard — active bands, database backend, U5G-Max IP, cron status, last run/result, **live serving 5G/LTE band & signal quality**, and reboot schedule — and gives you one-key access to every function:
+It displays a live status dashboard — active bands, database backend, U5G-Max IP, cron status, last run/result, **live serving 5G/4G/LTEband & signal quality**, and reboot schedule — and gives you one-key access to every function:
 
 ```text
 ╔════════════════════════════════════════════════════╗
@@ -150,7 +150,7 @@ It displays a live status dashboard — active bands, database backend, U5G-Max 
   Cron:         active (every 5 min)
   Last run:     2026-05-01 12:00:01
   Result:       ✓ Compliant
-  Signal/Band:  5G NSA n1, LTE B3+B7 · 82% (Good)
+  Signal/Band:  5G NSA n1, 4G/LTEB3+B7 · 82% (Good)
   Reboot:       not scheduled
 ╠════════════════════════════════════════════════════╣
   1) Force band check & fix now
@@ -174,8 +174,8 @@ Prefer skipping the menu? Every menu action can also be invoked directly from th
 | :--- | :--- | :--- |
 | `u5gmax-bandfixer` | **Main Menu** | Open the interactive management menu (recommended). |
 | `u5gmax-bandfixer check` | `1)` | Run `band-fix.sh` immediately to check and enforce configured bands. |
-| `u5gmax-bandfixer status` | `2)` | Query the modem live and display radio mode + LTE / 5G SA / 5G NSA compliance, with an option to apply the fix immediately on mismatch. |
-| `u5gmax-bandfixer bands` | `3)` | Launch the **Interactive Band Builder** directly to change your LTE / 5G NR bands and optionally apply immediately. |
+| `u5gmax-bandfixer status` | `2)` | Query the modem live and display radio mode + 4G/LTE/ 5G SA / 5G NSA compliance, with an option to apply the fix immediately on mismatch. |
+| `u5gmax-bandfixer bands` | `3)` | Launch the **Interactive Band Builder** directly to change your 4G/LTE/ 5G NR bands and optionally apply immediately. |
 | `u5gmax-bandfixer logs` | `4)` | Display the last 50 lines of `band-fix.log` with an option to `tail -f` live. |
 | `u5gmax-bandfixer reinstall-key` | `5)` | Refresh UniFi SSH credentials from the database, rescan the modem host key, and reinstall the SSH public key on the U5G-Max. |
 | `u5gmax-bandfixer reboot-schedule` | `6)` | Create, modify, or cancel a one-time, daily, or weekly modem reboot schedule (uses the gateway's local system timezone). |
