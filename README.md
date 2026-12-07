@@ -119,7 +119,7 @@ How quickly bands are re-applied once the hardware is back online. **Please keep
 | **Silent controller reset / Network app update** | **~5 s to max. 2 min** *(avg. ~1 min)* | App updates leave cron & `sshpass` intact; next `*/2` tick restores bands automatically. |
 | **U5G-Max modem firmware update** | **~10 s to max. 2 min** *(avg. ~1 min after boot)* | **Fully automatic.** Next `*/2` tick self-heals the wiped SSH key and restores bands. |
 | **3G / WCDMA fallback** | **+10 to max. 60 seconds** | Forces configured radio mode and polls every 10 s until LTE/5G reregisters, then verifies bands. |
-| **⚠️ UniFi OS firmware upgrade (UCG/UDM)** *(full rootfs upgrade)* | **One-time command** *(automatic with `/data/on_boot.d`)* | Full OS upgrades wipe `/etc/cron.d/`, `/usr/local/sbin/`, and `sshpass`, while `/data/` stays intact (see below). |
+| **⚠️ UniFi OS firmware upgrade (UCG/UDM)** *(full rootfs upgrade)* | **One-time command** | Full OS upgrades wipe `/etc/cron.d/`, `/usr/local/sbin/`, and `sshpass`, while `/data/` stays intact (see below). |
 
 > [!IMPORTANT]
 > **After a full UniFi OS firmware upgrade** *(not needed for UniFi Network app or U5G-Max firmware updates, or if Community-Tool `/data/on_boot.d/` is installed)*, you must run this command **once** to restore full functionality (cron, CLI, and `sshpass`) from `/data/`:
