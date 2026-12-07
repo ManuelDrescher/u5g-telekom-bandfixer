@@ -59,8 +59,7 @@ During installation — and at any time afterwards from the interactive manageme
 >
 > In my case, my cell tower provides 4G/LTE + 5G `n1` + `n28` and **no** `n78`. My regular 5G connection gets stuck on `n28`.
 >
-> If I don't disable `n78` in addition to `n28` via the **Interactive Band Builder** (so only `n1` is enabled), the U5G does not negotiate the optimal 4G/LTE carrier aggregation...
-for whatever reason. In other words, even if my cell tower doesn't provide `n78` at all, I still need to disable it in order to achieve full aggregation and bandwidth.
+> If I don't disable `n78` in addition to `n28` via the **Interactive Band Builder** (so only `n1` is enabled), the U5G does not negotiate the optimal 4G/LTE carrier aggregation...for whatever reason. In other words, even if my cell tower doesn't provide `n78` at all, I still need to disable it in order to achieve full aggregation and bandwidth.
 >
 > Unfortunately, I am not a senior mobile communications engineer.
 >
