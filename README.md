@@ -29,8 +29,6 @@
 Works natively with both newer UniFi Network versions (PostgreSQL) and older versions (MongoDB) — the right database backend is detected automatically.
 
 > [!NOTE]
-> **Works with any mobile carrier** using the built-in **Interactive Band Builder** (supporting quick-toggle bands as well as any custom 4G/LTE `b` or 5G `n` band).
->
 > **Important:** Before making any band changes, it is strongly recommended to check which frequency bands are supported by your mobile carrier **and** which bands your local cell tower actually provides — otherwise you risk losing connectivity. Don't worry if this happens: simply open the interactive management menu via `u5gmax-bandfixer` (**3) Configure bands**) — or call `u5gmax-bandfixer bands` directly — and switch to a band configuration that works with your local tower. A helpful tool for checking local towers and bands is [CellMapper](https://www.cellmapper.net/).
 
 ---
