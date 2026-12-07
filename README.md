@@ -15,11 +15,12 @@
 # u5gmax-bandfixer
 
 > [!IMPORTANT]
-> **4G/LTE Band 1 (2,100 MHz) to 5G n1 migration:**
+> **4G/LTE Band 1 (`B1`) (2,100 MHz) to 5G `n1` migration:**
 >
-> 4G/LTE Band 1 (2,100 MHz) is still active at select sites. While 4G/5G Dynamic Spectrum Sharing (DSS) on this frequency is currently being shut down to prioritize 5G (n1), pure 4G/LTE Band 1 (B1) remains operational at older 4G-only towers, indoor repeaters, and sites awaiting hardware upgrades.
-> At sites where the migration has been completed, 4G/LTE Band 1 (B1) is no longer available.
-> Consequently, a sudden drop in bandwidth can occur at a migrated site. In cases where 4G/LTE Band 1 (B1) was previously combined with 5G n28 (leaving U5G stuck on n28), the removal of 4G/LTE Band 1 (B1) results in an entire frequency band missing afterward.
+> 4G/LTE Band 1 (`B1`) (2,100 MHz) is still active at select sites. While 4G/5G Dynamic Spectrum Sharing (DSS) on this frequency is currently being shut down to prioritize 5G (`n1`), pure 4G/LTE Band 1 (`B1`) remains operational at older 4G-only towers, indoor repeaters, and sites awaiting hardware upgrades.
+> At sites where the migration has been completed, 4G/LTE Band 1 (`B1`) is no longer available.
+> 
+> Consequently, a sudden drop in bandwidth can occur at a migrated site. In cases where 4G/LTE Band 1 (`B1`) was previously combined with 5G `n28` (leaving U5G stuck on n28), the removal of 4G/LTE Band 1 (B1) results in an entire frequency band missing afterward.
 
 ---
 
