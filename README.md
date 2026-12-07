@@ -3,7 +3,7 @@
   <tr>
     <td align="center" width="50%">
       <img src="assets/n28_lock.png" alt="" width="100%"><br>
-      <sub><b>4G/4G/LTE with 5G n28 (even though n1 is available, U5G stays stuck on n28)</b></sub>
+      <sub><b>4G/LTE with 5G n28 (even though n1 is available, U5G stays stuck on n28)</b></sub>
     </td>
     <td align="center" width="50%">
       <img src="assets/n1_lock.png" alt="" width="100%"><br>
@@ -57,9 +57,9 @@ During installation — and at any time afterwards from the interactive manageme
 > [!NOTE]
 > If your initial band selection doesn't meet your expectations, don't be discouraged: try testing different band combinations via the interactive management menu (`u5gmax-bandfixer` → **3) Configure bands**, or directly with `u5gmax-bandfixer bands`).
 >
-> In my case, the cell tower provides 4G/4G/LTE + 5G `n1` + `n28` and **no** `n78`. My regular 5G connection gets stuck on `n28`.
+> In my case, my cell tower provides 4G/LTE + 5G `n1` + `n28` and **no** `n78`. My regular 5G connection gets stuck on `n28`.
 >
-> If I don't disable `n78` in addition to `n28` via the **Interactive Band Builder** (so only `n1` is enabled), the U5G does not negotiate the optimal 4G/4G/LTE carrier aggregation. In other words, even if my cell tower doesn't provide `n78` at all, I still need to disable it in order to achieve full aggregation and bandwidth.
+> If I don't disable `n78` in addition to `n28` via the **Interactive Band Builder** (so only `n1` is enabled), the U5G does not negotiate the optimal 4G/LTE carrier aggregation. In other words, even if my cell tower doesn't provide `n78` at all, I still need to disable it in order to achieve full aggregation and bandwidth.
 >
 > In summary, some "trial and error" may be required to find the optimal settings for your location (which is also due to the internal modem logic).
 
