@@ -1,4 +1,4 @@
-<p align="center"> <img src="assets/manu.png" alt="" width="400"></p>
+<p align="center"> <img src="assets/menu.png" alt="" width="400"></p>
 <table>
   <tr>
     <td align="center" width="50%">
