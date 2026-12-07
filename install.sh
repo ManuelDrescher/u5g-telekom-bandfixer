@@ -79,7 +79,7 @@ main() {
         # shellcheck source=lib.sh
         source "${_STAGE_DIR}/lib.sh"
         refresh_repo_urls
-        ok "Install source: GitHub (${REPO_OWNER}/${REPO_NAME}@${REPO_BRANCH}, v${VERSION})"
+        ok "Install source: GitHub (${REPO_OWNER}/${REPO_NAME}@${REPO_BRANCH})"
     fi
 
     ensure_tmp_dir

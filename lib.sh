@@ -1,8 +1,6 @@
 #!/bin/bash
 # lib.sh — Shared helpers for u5gmax-bandfixer (PostgreSQL & MongoDB)
 
-# shellcheck disable=SC2034
-VERSION="1.0.0"
 APP_NAME="u5gmax-bandfixer"
 REPO_OWNER="ManuelDrescher"
 REPO_NAME="u5gmax-bandfixer"
@@ -559,6 +557,7 @@ db_get_ssh_pass()    { db_get_mgmt_field "x_ssh_password"; }
 db_get_ssh_enabled() { db_get_mgmt_field "x_ssh_enabled"; }
 
 # --- Band configuration resolution (single source of truth) ---
+# shellcheck disable=SC2034
 resolve_band_config() {
     local _cl _csa _cnsa
     _cl=$(normalize_band_list "${CUSTOM_LTE:-}" 2>/dev/null) || _cl=""

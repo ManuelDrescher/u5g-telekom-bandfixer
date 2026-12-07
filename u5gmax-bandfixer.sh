@@ -268,7 +268,7 @@ print_header() {
     clear
     printf '%b' "$C"
     printf '╔════════════════════════════════════════════════════╗\n'
-    printf '║           u5gmax-bandfixer  v%-10s            ║\n' "$VERSION"
+    printf '║                  u5gmax-bandfixer                  ║\n'
     printf '║          LTE/5G Band Fixer — UniFi U5G-Max         ║\n'
     printf '╠════════════════════════════════════════════════════╣\n'
     printf '%b' "$NC"
