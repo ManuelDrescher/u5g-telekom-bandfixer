@@ -78,7 +78,7 @@ During installation — and at any time afterwards from the interactive manageme
 ### Recovery & Re-Enforcement Timings
 
 How quickly your band configuration is re-applied once the hardware has finished booting *(note: a full U5G-Max hardware reboot itself takes ~2–5 minutes before SSH/port 22 comes back up)*:
-> So, don't panic if the modifications aren't immediately re-applied after a restart...just wait a moment.
+> So, don't panic if the modifications aren't immediately re-applied after a restart...just wait some minutes.
 
 | Scenario | Time Until Bands Are Re-Applied | How It Works |
 | :--- | :--- | :--- |
