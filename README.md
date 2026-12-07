@@ -89,12 +89,12 @@ How quickly your band configuration is re-applied once the hardware has finished
 | **Silent controller reset / UniFi Network app update** | **~5 seconds to max. 5 minutes** *(avg. ~2.5 min)* | App updates do not touch `/etc/cron.d/` or `sshpass`; any band reset is detected on the next `*/5` cron tick, corrected immediately, and verified after a 2s commit pause. |
 | **U5G-Max modem firmware update** | **~10 seconds to max. 5 minutes** *(avg. ~2.5 min after modem boot)* | **Fully automatic.** Modem `tmpfs` wipe is caught on the next `*/5` cron tick; `band-fix.sh` self-heals the SSH key and restores bands. |
 | **3G / WCDMA fallback** *(modem temporarily stuck on 3G)* | **+10 to max. 60 seconds** | Forces configured radio mode (`5gnr,lte` or `lte`) and polls `get-radio-status` every 10s until LTE/5G reregisters, then enforces and verifies bands. |
-| **⚠️ UniFi OS firmware upgrade (UCG/UDM)** *(full rootfs image upgrade)* | **⚠️ One-time manual trigger required** *(~10–30s; automatic only with `/data/on_boot.d`)* | A full UniFi OS image upgrade wipes `/etc/cron.d/`, `/usr/local/sbin/`, and `sshpass`, while `/data/u5gmax-bandfixer/` stays intact. Run `bash /data/u5gmax-bandfixer/on-boot.sh` **once** after the upgrade to restore everything automatically (no re-install needed). |
+| **⚠️ UniFi OS firmware upgrade (UCG/UDM)** *(full rootfs image upgrade)* | **⚠️ One-time manual trigger required** *(~10–30s; automatic only with Community-Tool `/data/on_boot.d`)* | A full UniFi OS image upgrade wipes `/etc/cron.d/`, `/usr/local/sbin/`, and `sshpass`, while `/data/u5gmax-bandfixer/` stays intact. Run `bash /data/u5gmax-bandfixer/on-boot.sh` **once** after the upgrade to restore everything automatically (no re-install needed). |
 
 > [!IMPORTANT]
 > **UniFi OS Firmware Upgrade vs. App / Modem Updates:**
 > - **UniFi Network app updates** and **U5G-Max modem firmware updates** are handled **100% automatically**.
-> - **UniFi OS firmware upgrades on the gateway (UCG/UDM)** rewrite the root filesystem and remove `/etc/cron.d/u5gmax-bandfixer`, `/usr/local/sbin/u5gmax-bandfixer`, and `sshpass`. Your settings, keys, and scripts on `/data/u5gmax-bandfixer/` remain untouched — simply run the following command **once** after a UniFi OS upgrade to restore everything immediately *(not needed if Community-Tools `udm-boot` / `/data/on_boot.d/` are installed)*:
+> - **UniFi OS firmware upgrades on the gateway (UCG/UDM)** rewrite the root filesystem and remove `/etc/cron.d/u5gmax-bandfixer`, `/usr/local/sbin/u5gmax-bandfixer`, and `sshpass`. Your settings, keys, and scripts on `/data/u5gmax-bandfixer/` remain untouched — simply run the following command **once** after a UniFi OS upgrade to restore everything immediately *(not needed if Community-Tool `/data/on_boot.d/` is installed)*:
 >   ```bash
 >   bash /data/u5gmax-bandfixer/on-boot.sh
 >   ```
