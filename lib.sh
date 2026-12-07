@@ -1,16 +1,16 @@
 #!/bin/bash
-# lib.sh — Shared helpers for u5gmax-telekom-bandfixer (PostgreSQL & MongoDB)
+# lib.sh — Shared helpers for u5gmax-bandfixer (PostgreSQL & MongoDB)
 
 # shellcheck disable=SC2034
 VERSION="1.0.0"
-APP_NAME="u5gmax-telekom-bandfixer"
+APP_NAME="u5gmax-bandfixer"
 REPO_OWNER="ManuelDrescher"
-REPO_NAME="u5g-telekom-bandfixer"
+REPO_NAME="u5gmax-bandfixer"
 : "${REPO_BRANCH:=main}"
 # shellcheck disable=SC2034
 REPO_RAW_BASE="https://raw.githubusercontent.com/${REPO_OWNER}/${REPO_NAME}/${REPO_BRANCH}"
 
-DATA_DIR="/data/u5gmax-telekom-bandfixer"
+DATA_DIR="/data/u5gmax-bandfixer"
 TMP_DIR="$DATA_DIR/tmp"
 CONFIG="$DATA_DIR/config"
 SSH_KEY="$DATA_DIR/id_ed25519"
@@ -20,11 +20,11 @@ LOG_FILE="$DATA_DIR/band-fix.log"
 LAST_IP_FILE="$DATA_DIR/last_ip.txt"
 # shellcheck disable=SC2034
 ICCID_CACHE_FILE="$DATA_DIR/iccid_cache.txt"
-CRON_FILE="/etc/cron.d/u5gmax-telekom-bandfixer"
+CRON_FILE="/etc/cron.d/u5gmax-bandfixer"
 # shellcheck disable=SC2034
-REBOOT_CRON_FILE="/etc/cron.d/u5gmax-telekom-bandfixer-reboot"
+REBOOT_CRON_FILE="/etc/cron.d/u5gmax-bandfixer-reboot"
 # shellcheck disable=SC2034
-CLI_DEST="/usr/local/sbin/u5gmax-telekom-bandfixer"
+CLI_DEST="/usr/local/sbin/u5gmax-bandfixer"
 
 # Default DB settings (can be overridden in config)
 : "${DB_MODE:=auto}"
@@ -33,7 +33,7 @@ CLI_DEST="/usr/local/sbin/u5gmax-telekom-bandfixer"
 : "${PG_DB:=unifi-network}"
 : "${MONGO_URI:=localhost:27117/ace}"
 
-# Custom band defaults (populated when PROFILE=custom)
+# Configured bands (populated by the Interactive Band Builder)
 : "${CUSTOM_LTE:=}"
 : "${CUSTOM_NR5G_SA:=}"
 : "${CUSTOM_NR5G_NSA:=}"
@@ -143,7 +143,7 @@ write_cron_atomic() {
 
 write_main_cron() {
     write_cron_atomic "$CRON_FILE" << EOF
-# ${APP_NAME}: Telekom DE band enforcement for UniFi U5G-Max (${PROFILE_NAME:-Telekom DE})
+# ${APP_NAME}: LTE/5G band enforcement for UniFi U5G-Max
 SHELL=/bin/bash
 PATH=/usr/local/sbin:/usr/local/bin:/sbin:/bin:/usr/sbin:/usr/bin
 @reboot root ${DATA_DIR}/on-boot.sh >> ${LOG_FILE} 2>&1
@@ -507,69 +507,34 @@ db_get_ssh_user()    { db_get_mgmt_field "x_ssh_username"; }
 db_get_ssh_pass()    { db_get_mgmt_field "x_ssh_password"; }
 db_get_ssh_enabled() { db_get_mgmt_field "x_ssh_enabled"; }
 
-# --- Telekom DE profiles + Custom profile resolution (single source of truth) ---
-resolve_band_profile() {
-    : "${PROFILE:=telekom}"
-    case "$PROFILE" in
-        telekom_high)
-            PROFILE_NAME="Telekom DE (Mid/High-Only)"
-            REQUIRED_MODE="5gnr,lte"
-            LTE_REQUIRED="1,3,7,32"
-            NR5G_SA_REQUIRED="1,78"
-            NR5G_NSA_REQUIRED="1,78"
-            ;;
-        telekom_lte_4ca)
-            PROFILE_NAME="Telekom DE (4CA LTE-Only)"
-            REQUIRED_MODE="lte"
-            LTE_REQUIRED="1,3,7,8,20,32"
-            NR5G_SA_REQUIRED=""
-            NR5G_NSA_REQUIRED=""
-            ;;
-        telekom_all)
-            PROFILE_NAME="Telekom DE (All Bands + 3G Lock)"
-            REQUIRED_MODE="5gnr,lte"
-            LTE_REQUIRED="1,3,7,8,20,32"
-            NR5G_SA_REQUIRED="1,28,78"
-            NR5G_NSA_REQUIRED="1,28,78"
-            ;;
-        custom)
-            local _cl _csa _cnsa
-            _cl=$(normalize_band_list "${CUSTOM_LTE:-}" 2>/dev/null) || _cl=""
-            _csa=$(normalize_band_list "${CUSTOM_NR5G_SA:-}" 2>/dev/null) || _csa=""
-            _cnsa=$(normalize_band_list "${CUSTOM_NR5G_NSA:-}" 2>/dev/null) || _cnsa=""
-            if [ -z "$_cl" ]; then
-                PROFILE="telekom"
-                PROFILE_NAME="Telekom DE (Recommended)"
-                REQUIRED_MODE="5gnr,lte"
-                LTE_REQUIRED="1,3,7,8,20,32"
-                NR5G_SA_REQUIRED="1,78"
-                NR5G_NSA_REQUIRED="1,78"
-            else
-                LTE_REQUIRED="$_cl"
-                NR5G_SA_REQUIRED="$_csa"
-                NR5G_NSA_REQUIRED="$_cnsa"
-                if [ -z "$NR5G_SA_REQUIRED" ] && [ -z "$NR5G_NSA_REQUIRED" ]; then
-                    REQUIRED_MODE="lte"
-                    PROFILE_NAME="Custom (LTE: ${LTE_REQUIRED} | 5G: off)"
-                else
-                    REQUIRED_MODE="5gnr,lte"
-                    if [ "$NR5G_SA_REQUIRED" = "$NR5G_NSA_REQUIRED" ]; then
-                        PROFILE_NAME="Custom (LTE: ${LTE_REQUIRED} | 5G: ${NR5G_NSA_REQUIRED})"
-                    else
-                        PROFILE_NAME="Custom (LTE: ${LTE_REQUIRED} | SA: ${NR5G_SA_REQUIRED:-none} | NSA: ${NR5G_NSA_REQUIRED:-none})"
-                    fi
-                fi
-            fi
-            ;;
-        *)
-            PROFILE="telekom"
-            PROFILE_NAME="Telekom DE (Recommended)"
-            REQUIRED_MODE="5gnr,lte"
-            LTE_REQUIRED="1,3,7,8,20,32"
-            NR5G_SA_REQUIRED="1,78"
-            NR5G_NSA_REQUIRED="1,78"
-            ;;
-    esac
+# --- Band configuration resolution (single source of truth) ---
+resolve_band_config() {
+    local _cl _csa _cnsa
+    _cl=$(normalize_band_list "${CUSTOM_LTE:-}" 2>/dev/null) || _cl=""
+    _csa=$(normalize_band_list "${CUSTOM_NR5G_SA:-}" 2>/dev/null) || _csa=""
+    _cnsa=$(normalize_band_list "${CUSTOM_NR5G_NSA:-}" 2>/dev/null) || _cnsa=""
+    if [ -z "$_cl" ]; then
+        BAND_SUMMARY=""
+        REQUIRED_MODE=""
+        LTE_REQUIRED=""
+        NR5G_SA_REQUIRED=""
+        NR5G_NSA_REQUIRED=""
+        return 1
+    fi
+    LTE_REQUIRED="$_cl"
+    NR5G_SA_REQUIRED="$_csa"
+    NR5G_NSA_REQUIRED="$_cnsa"
+    if [ -z "$NR5G_SA_REQUIRED" ] && [ -z "$NR5G_NSA_REQUIRED" ]; then
+        REQUIRED_MODE="lte"
+        BAND_SUMMARY="LTE: ${LTE_REQUIRED} | 5G: off"
+    else
+        REQUIRED_MODE="5gnr,lte"
+        if [ "$NR5G_SA_REQUIRED" = "$NR5G_NSA_REQUIRED" ]; then
+            BAND_SUMMARY="LTE: ${LTE_REQUIRED} | 5G: ${NR5G_NSA_REQUIRED}"
+        else
+            BAND_SUMMARY="LTE: ${LTE_REQUIRED} | SA: ${NR5G_SA_REQUIRED:-none} | NSA: ${NR5G_NSA_REQUIRED:-none}"
+        fi
+    fi
     return 0
 }
 
@@ -586,18 +551,19 @@ read_tty() {
     fi
 }
 
-# --- Interactive Custom Band Builder ---
-# Allows toggling standard Telekom LTE & 5G NR bands (or entering extra bands like b42 / n40)
-# and sets PROFILE="custom", CUSTOM_LTE, CUSTOM_NR5G_SA, CUSTOM_NR5G_NSA.
-prompt_custom_bands() {
+# --- Interactive Band Builder ---
+# Allows toggling common LTE & 5G NR bands (or entering extra bands like b42 / n40)
+# and sets CUSTOM_LTE, CUSTOM_NR5G_SA, CUSTOM_NR5G_NSA.
+prompt_band_builder() {
     local _b1=1 _b3=1 _b7=1 _b8=1 _b20=1 _b32=1
     local _extra_lte=""
     local _n1=1 _n28=0 _n78=1
     local _extra_nr=""
 
-    # Pre-seed from existing custom selection if available
+    # Pre-seed from existing selection if available
     if [ -n "${CUSTOM_LTE:-}" ]; then
         _b1=0; _b3=0; _b7=0; _b8=0; _b20=0; _b32=0
+        _n1=0; _n28=0; _n78=0
         local -a _seed_lte_arr=()
         local _tok
         IFS=',' read -ra _seed_lte_arr <<< "$CUSTOM_LTE"
@@ -614,23 +580,41 @@ prompt_custom_bands() {
                 *)  _extra_lte="${_extra_lte:+$_extra_lte,}$_tok" ;;
             esac
         done
+        if [ -n "${CUSTOM_NR5G_NSA:-}${CUSTOM_NR5G_SA:-}" ]; then
+            local _seed_nr="${CUSTOM_NR5G_NSA:-$CUSTOM_NR5G_SA}"
+            local -a _seed_nr_arr=()
+            IFS=',' read -ra _seed_nr_arr <<< "$_seed_nr"
+            for _tok in "${_seed_nr_arr[@]}"; do
+                _tok=$(printf '%s' "$_tok" | tr -d '[:space:]')
+                [ -n "$_tok" ] || continue
+                case "$_tok" in
+                    1)  _n1=1 ;;
+                    28) _n28=1 ;;
+                    78) _n78=1 ;;
+                    *)  _extra_nr="${_extra_nr:+$_extra_nr,}$_tok" ;;
+                esac
+            done
+        fi
     fi
-    if [ -n "${CUSTOM_NR5G_NSA:-}${CUSTOM_NR5G_SA:-}" ]; then
-        _n1=0; _n28=0; _n78=0
-        local _seed_nr="${CUSTOM_NR5G_NSA:-$CUSTOM_NR5G_SA}" _tok
-        local -a _seed_nr_arr=()
-        IFS=',' read -ra _seed_nr_arr <<< "$_seed_nr"
-        for _tok in "${_seed_nr_arr[@]}"; do
-            _tok=$(printf '%s' "$_tok" | tr -d '[:space:]')
-            [ -n "$_tok" ] || continue
-            case "$_tok" in
-                1)  _n1=1 ;;
-                28) _n28=1 ;;
-                78) _n78=1 ;;
-                *)  _extra_nr="${_extra_nr:+$_extra_nr,}$_tok" ;;
-            esac
+
+    _toggle_extra_band() {
+        local _list="$1" _val="$2" _res="" _t
+        local -a _arr=()
+        local _found=0
+        IFS=',' read -ra _arr <<< "$_list"
+        for _t in "${_arr[@]}"; do
+            [ -n "$_t" ] || continue
+            if [ "$_t" = "$_val" ]; then
+                _found=1
+            else
+                _res="${_res:+$_res,}$_t"
+            fi
         done
-    fi
+        if [ "$_found" -eq 0 ]; then
+            _res="${_res:+$_res,}$_val"
+        fi
+        printf '%s' "$_res"
+    }
 
     _build_lte_str() {
         local _s=""
@@ -656,13 +640,13 @@ prompt_custom_bands() {
     _mark() { [ "$1" = 1 ] && printf '✓' || printf ' '; }
 
     while true; do
-        printf '\n\033[1m=== Interactive Custom Band Builder ===\033[0m\n' >&2
+        printf '\n\033[1m=== Interactive Band Builder ===\033[0m\n' >&2
 
         # --- Step 1/2: LTE Bands ---
         while true; do
             local _cur_lte
             _cur_lte=$(_build_lte_str)
-            printf '\n\033[1mStep 1/2: Select LTE Bands\033[0m (toggle 1-6, \033[1ma\033[0m=all, \033[1mn\033[0m=none, or \033[1mEnter\033[0m to confirm):\n' >&2
+            printf '\n\033[1mStep 1/2: Select LTE Bands\033[0m (toggle 1-6, \033[1mb<num>\033[0m=other band, \033[1ma\033[0m=all, \033[1mn\033[0m=none, or \033[1mEnter\033[0m to confirm):\n' >&2
             printf '  [%s] 1) B1   (2100 MHz — Mid-band capacity, legacy 4G-only sites)\n' "$(_mark "$_b1")" >&2
             printf '  [%s] 2) B3   (1800 MHz — Primary mid-band, 20+10 MHz)\n' "$(_mark "$_b3")" >&2
             printf '  [%s] 3) B7   (2600 MHz — High-band capacity)\n' "$(_mark "$_b7")" >&2
@@ -672,7 +656,7 @@ prompt_custom_bands() {
             printf '  Active LTE bands: \033[1;36m%s\033[0m\n' "${_cur_lte:-(none selected)}" >&2
 
             local _in=""
-            if ! read_tty _in "  Toggle [1-6 / a / n / Enter]: "; then
+            if ! read_tty _in "  Toggle [1-6 / b<num> / a / n / Enter]: "; then
                 printf '\n' >&2
                 return 1
             fi
@@ -713,7 +697,7 @@ prompt_custom_bands() {
                                 8)  _b8=$((1 - _b8)) ;;
                                 20) _b20=$((1 - _b20)) ;;
                                 32) _b32=$((1 - _b32)) ;;
-                                *)  _extra_lte="${_extra_lte:+$_extra_lte,}$_bn" ;;
+                                *)  _extra_lte=$(_toggle_extra_band "$_extra_lte" "$_bn") ;;
                             esac
                         else
                             printf '\033[0;33m  Ignored invalid band: %s\033[0m\n' "$_item" >&2
@@ -730,14 +714,14 @@ prompt_custom_bands() {
         while true; do
             local _cur_nr
             _cur_nr=$(_build_nr_str)
-            printf '\n\033[1mStep 2/2: Select 5G NR Bands\033[0m (toggle 1-3, \033[1ma\033[0m=all, \033[1mn\033[0m=none/4G-only, or \033[1mEnter\033[0m to confirm):\n' >&2
+            printf '\n\033[1mStep 2/2: Select 5G NR Bands\033[0m (toggle 1-3, \033[1mn<num>\033[0m=other band, \033[1ma\033[0m=all, \033[1mn\033[0m=none/4G-only, or \033[1mEnter\033[0m to confirm):\n' >&2
             printf '  [%s] 1) n1   (2100 MHz — Mid-band 5G NR)\n' "$(_mark "$_n1")" >&2
             printf '  [%s] 2) n28  (700 MHz  — Low-band, long range & strong uplink)\n' "$(_mark "$_n28")" >&2
             printf '  [%s] 3) n78  (3600 MHz — High-band C-Band, fastest if available)\n' "$(_mark "$_n78")" >&2
             printf '  Active 5G bands: \033[1;36m%s\033[0m\n' "${_cur_nr:-(none — 4G/LTE-only mode)}" >&2
 
             local _in5=""
-            if ! read_tty _in5 "  Toggle [1-3 / a / n / Enter]: "; then
+            if ! read_tty _in5 "  Toggle [1-3 / n<num> / a / n / Enter]: "; then
                 printf '\n' >&2
                 return 1
             fi
@@ -768,7 +752,7 @@ prompt_custom_bands() {
                                 1)  _n1=$((1 - _n1)) ;;
                                 28) _n28=$((1 - _n28)) ;;
                                 78) _n78=$((1 - _n78)) ;;
-                                *)  _extra_nr="${_extra_nr:+$_extra_nr,}$_nn" ;;
+                                *)  _extra_nr=$(_toggle_extra_band "$_extra_nr" "$_nn") ;;
                             esac
                         else
                             printf '\033[0;33m  Ignored invalid 5G band: %s\033[0m\n' "$_item5" >&2
@@ -807,10 +791,9 @@ prompt_custom_bands() {
             esac
         fi
 
-        PROFILE="custom"
-        resolve_band_profile
+        resolve_band_config
 
-        printf '\n\033[1m  Custom Selection Summary:\033[0m\n' >&2
+        printf '\n\033[1m  Band Selection Summary:\033[0m\n' >&2
         printf '    Radio mode:     %s\n' "$REQUIRED_MODE" >&2
         printf '    LTE bands:      %s\n' "$LTE_REQUIRED" >&2
         printf '    5G SA bands:    %s\n' "${NR5G_SA_REQUIRED:-(none)}" >&2

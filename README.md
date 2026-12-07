@@ -11,7 +11,7 @@
   </tr>
 </table>
 
-# u5gmax-telekom-bandfixer
+# u5gmax-bandfixer
 
 > [!IMPORTANT]
 > **Deutsche Telekom — LTE Band 1 (2,100 MHz) / 5G n1 Update (May 2026):**
@@ -20,20 +20,20 @@
 
 ---
 
-## Persistent LTE/5G band enforcement for the UniFi U5G-Max modem on Deutsche Telekom (Germany), managed automatically from your UCG/UDM.
+## Persistent LTE/5G band enforcement for the UniFi U5G-Max modem, managed automatically from your UCG/UDM.
 
 Works natively with both newer UniFi Network versions (PostgreSQL) and older versions (MongoDB) — the right database backend is detected automatically.
 
 > [!NOTE]
-> **The script also works with other carriers**, though the preset bands are tailored for Deutsche Telekom (Germany). Alternatively, you can use the **Interactive Band Builder** at any time.
+> **Works with any mobile carrier** using the built-in **Interactive Band Builder** (supporting quick-toggle bands as well as any custom LTE `b<num>` or 5G `n<num>` band).
 >
-> **Important:** Before making any band changes, it is strongly recommended to check which frequency bands are supported by your mobile carrier **and** which bands your local cell tower actually provides — otherwise you risk losing connectivity. Don't worry if this happens: simply switch to a profile or custom band configuration that works with your local tower. A helpful tool for checking local towers and bands is [CellMapper](https://www.cellmapper.net/).
+> **Important:** Before making any band changes, it is strongly recommended to check which frequency bands are supported by your mobile carrier **and** which bands your local cell tower actually provides — otherwise you risk losing connectivity. Don't worry if this happens: simply run `u5gmax-bandfixer bands` and switch to a band configuration that works with your local tower. A helpful tool for checking local towers and bands is [CellMapper](https://www.cellmapper.net/).
 
 ---
 
 ## Why This Exists
 
-On Deutsche Telekom's 5G network, the 700 MHz band (**n28**, 2×10 MHz) penetrates walls much better than higher-capacity mid-band frequencies. As a result, the UniFi U5G-Max frequently locks onto **n28** for signal strength and stays stuck there, even when faster **n78** (3.6 GHz) or **n1** (2100 MHz) or LTE carrier aggregation (**B1/B3/B7/B32**) are available, resulting in significantly lower throughput.
+On many 5G networks (such as Deutsche Telekom), the 700 MHz band (**n28**, 2×10 MHz) penetrates walls much better than higher-capacity mid-band frequencies. As a result, the UniFi U5G-Max frequently locks onto **n28** for signal strength and stays stuck there, even when faster **n78** (3.6 GHz) or **n1** (2100 MHz) or LTE carrier aggregation (**B1/B3/B7/B32**) are available, resulting in significantly lower throughput.
 
 Enforcing band preferences manually on the U5G-Max is not enough because:
 
@@ -41,44 +41,40 @@ Enforcing band preferences manually on the U5G-Max is not enough because:
 - **Silent controller resets:** On provisioning or reconfiguration events, the UniFi controller pushes a default radio config that re-enables all bands.
 - **Ephemeral modem storage (`tmpfs`):** The U5G-Max runs in volatile memory — SSH keys, host keys, and manual `uiwwand-ctl` changes are wiped on every modem reboot.
 
-`u5gmax-telekom-bandfixer` solves this permanently from the UCG/UDM persistent `/data/` partition with **4 Telekom DE presets** plus an **Interactive Custom Band Builder**.
+`u5gmax-bandfixer` solves this permanently from the UCG/UDM persistent `/data/` partition with an **Interactive Band Builder**.
 
 ---
 
-## Telekom DE Band Profiles & Custom Band Builder
+## Interactive Band Builder
 
-Four Telekom-specific presets and an interactive custom band builder are built in (five options in total), and you can switch or customize them at any time via `u5gmax-telekom-bandfixer profile`:
-> If one of the presets doesn’t meet your expectations, don’t be discouraged: try testing different band-combinations using "Interactive Band Builder".
+During installation — and at any time afterwards via `u5gmax-bandfixer bands` — the **Interactive Band Builder** guides you through selecting the exact bands to enforce:
+
+1. **Step 1/2 — LTE Bands:** Toggle common LTE bands (`B1`, `B3`, `B7`, `B8`, `B20`, `B32`), toggle all/none (`a` / `n`), or toggle any additional LTE band via `b` (e.g. `b28`, `b42`).
+2. **Step 2/2 — 5G NR Bands:** Toggle common 5G bands (`n1`, `n28`, `n78`), add any other band via `n` (e.g. `n3`, `n7`, `n77`), or select none (`n`) for pure 4G/LTE-only mode (`mode=lte`). You can also optionally configure separate band lists for **5G SA** and **5G NSA**.
+
+> If your initial band selection doesn't meet your expectations, don't be discouraged: try testing different band combinations using the **Interactive Band Builder** (`u5gmax-bandfixer bands`).
 >
-> In my case, the cell tower provides 4G/LTE + 5G `n1` + `n28` and **no** `n78`. My regular 5G connection uses "stucked" `n28`
-> 
-> If I don’t disable `n78` in addition to `n28` via "Interactive Band Builder" (so only `n1` is enabled), the U5G does not handle out the correct 4G/LTE-Bonding. In other words, even if my cell tower doesn't provide `n78` at all, I still need to disable it in order to achieve full aggregation and bandwidth.
+> In my case, the cell tower provides 4G/LTE + 5G `n1` + `n28` and **no** `n78`. My regular 5G connection gets stuck on `n28`.
+>
+> If I don't disable `n78` in addition to `n28` via the **Interactive Band Builder** (so only `n1` is enabled), the U5G does not negotiate the optimal 4G/LTE carrier aggregation. In other words, even if my cell tower doesn't provide `n78` at all, I still need to disable it in order to achieve full aggregation and bandwidth.
 >
 > In summary, some "trial and error" may be required to find the optimal settings for your location (which is also due to the internal modem logic).
-
-| # | Profile | LTE (`lte_band`) | 5G SA (`nr5g_sa_band`) | 5G NSA (`nr5g_nsa_band`) | Best For |
-| :- | :--- | :--- | :--- | :--- | :--- |
-| **1** | Telekom DE (Recommended — Block n28) *(default)* | `1,3,7,8,20,32` | `1,78` | `1,78` | Towers with `n78` or strong `n1`. Blocks `n28` while keeping `B8`/`B20` for coverage and LTE fallback. |
-| **2** | Telekom DE (Mid/High-Only) | `1,3,7,32` | `1,78` | `1,78` | Strong mid-band locations where the modem otherwise stays anchored on low-band `B20` or `B8`. |
-| **3** | Telekom DE (4CA LTE-Only) | `1,3,7,8,20,32` | `off` *(mode=`lte`)* | `off` *(mode=`lte`)* | Pure 4G/LTE carrier aggregation with 5G and 3G disabled. Note: omits 2100 MHz on towers where Band 1 moved exclusively to 5G `n1`. |
-| **4** | Telekom DE (All Bands + 3G Lock) | `1,3,7,8,20,32` | `1,28,78` | `1,28,78` | Default behavior **(as without the script)**, but 3G fallback is blocked. |
-| **5** | Custom (Interactive Band Builder) | *User-selected* | *User-selected* | *User-selected* | Custom selection of LTE and 5G bands via the interactive menu. |
 
 ---
 
 ## Everything Handled Automatically
 
 - **Automatic database detection (`lib.sh`):** Queries the local UniFi Network database (PostgreSQL on newer versions, MongoDB on older versions) for any adopted `UMBBE*` device and its site's Device SSH credentials.
-- **5-minute band enforcement (`band-fix.sh`):** Runs every 5 minutes via cron (`*/5 * * * *`), reads the live SIM ICCID via `get-sim-state`, checks `get-radio-pref` against the active profile or custom selection, applies `set-radio-pref` only when non-compliant, and verifies the result immediately.
+- **5-minute band enforcement (`band-fix.sh`):** Runs every 5 minutes via cron (`*/5 * * * *`), reads the live SIM ICCID via `get-sim-state`, checks `get-radio-pref` against your configured bands, applies `set-radio-pref` only when non-compliant, and verifies the result immediately.
 - **3G/WCDMA fallback recovery (`band-fix.sh`):** Checks `get-radio-status` on every run. If the modem ever gets stuck on `WCDMA`, it forces the configured radio mode (`5gnr,lte` or `lte`), polls up to 60 seconds for reregistration, and then re-verifies band compliance.
 - **Self-healing after modem reboots & IP/credential changes (`band-fix.sh`):** Because the U5G-Max runs on `tmpfs`, a modem reboot erases its SSH host keys and `authorized_keys` (and may assign a new WAN/LAN IP). When SSH fails, `band-fix.sh` polls the UniFi database for the updated IP, syncs rotated UniFi device SSH credentials if they changed, verifies the target IP directly against the local UniFi database, rescans the host key, reinstalls the public key (into both `/etc/dropbear/authorized_keys` for Dropbear and `~/.ssh/authorized_keys`), and continues enforcing bands.
-- **Firmware-update & gateway-reboot persistence (`on-boot.sh`):** Triggered via `@reboot`, restores `/etc/cron.d/u5gmax-telekom-bandfixer`, recurring reboot schedules, and `/usr/local/sbin/u5gmax-telekom-bandfixer` if a UniFi OS update wiped them, then polls up to 10 minutes until the U5G-Max is reachable via SSH and `band-fix.sh` succeeds.
-- **Scheduled modem reboots (`reboot-modem.sh`):** Supports one-time, daily, and weekly reboots (useful if your Telekom PPPoE/mobile IP renewal drifts into daytime hours). After sending the reboot command and waiting 60 seconds for the reboot cycle to start, it polls TCP port 22 via `ssh-keyscan` (since the old SSH key is wiped on reboot) and invokes `band-fix.sh` with automatic retries to self-heal SSH and re-apply bands as soon as the modem is back online.
+- **Firmware-update & gateway-reboot persistence (`on-boot.sh`):** Triggered via `@reboot`, restores `/etc/cron.d/u5gmax-bandfixer`, recurring reboot schedules, and `/usr/local/sbin/u5gmax-bandfixer` if a UniFi OS update wiped them, then polls up to 10 minutes until the U5G-Max is reachable via SSH and `band-fix.sh` succeeds.
+- **Scheduled modem reboots (`reboot-modem.sh`):** Supports one-time, daily, and weekly reboots (useful if your carrier's PPPoE/mobile IP renewal drifts into daytime hours). After sending the reboot command and waiting 60 seconds for the reboot cycle to start, it polls TCP port 22 via `ssh-keyscan` (since the old SSH key is wiped on reboot) and invokes `band-fix.sh` with automatic retries to self-heal SSH and re-apply bands as soon as the modem is back online.
 - **Cron-safe execution & housekeeping:** Uses an atomic `mkdir` singleton lock in `/run` (with stale-PID cleanup) so overlapping runs never collide, wraps database, SSH, and `ssh-keyscan` calls in hard `SIGKILL` timeouts, and rotates `band-fix.log` once it exceeds 512 KB.
 
 ### Recovery & Re-Enforcement Timings
 
-How quickly your band profile is re-applied once the hardware has finished booting *(note: a full U5G-Max hardware reboot itself takes ~2–5 minutes before SSH/port 22 comes back up)*:
+How quickly your band configuration is re-applied once the hardware has finished booting *(note: a full U5G-Max hardware reboot itself takes ~2–5 minutes before SSH/port 22 comes back up)*:
 > So, don't panic if the modifications aren't immediately re-applied after a restart...just wait a moment.
 
 | Scenario | Time Until Bands Are Re-Applied | How It Works |
@@ -112,21 +108,21 @@ How quickly your band profile is re-applied once the hardware has finished booti
 SSH into your UCG/UDM as `root` and run:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/ManuelDrescher/u5g-telekom-bandfixer/main/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/ManuelDrescher/u5gmax-bandfixer/main/install.sh | bash
 ```
 
-All interactive prompts read directly from `/dev/tty`, so profile selection works cleanly even when piped through `bash`.
+All interactive prompts read directly from `/dev/tty`, so the Interactive Band Builder works cleanly even when piped through `bash`.
 
 ### What `install.sh` Does
 
 1. Detects your UniFi database backend (PostgreSQL or MongoDB).
-2. Prompts you to choose one of the **4 Telekom DE presets** or launch the **Interactive Custom Band Builder**.
+2. Launches the **Interactive Band Builder** so you can choose your LTE and 5G NR bands.
 3. Installs `sshpass` if missing.
 4. Reads the UniFi Device SSH username/password and the adopted U5G-Max IP from the database.
 5. Generates a dedicated `ed25519` SSH key pair, scans the modem's host key, and installs the public key on the U5G-Max (`/etc/dropbear/authorized_keys` and `~/.ssh/authorized_keys`).
-6. Reads the active SIM ICCID and writes `/data/u5gmax-telekom-bandfixer/config` (mode `600`).
-7. Downloads (with `curl -fsSL` + `bash -n` syntax validation) and installs all scripts to `/data/u5gmax-telekom-bandfixer/` and the CLI to `/usr/local/sbin/u5gmax-telekom-bandfixer`.
-8. Creates `/etc/cron.d/u5gmax-telekom-bandfixer` (`@reboot` + every 5 minutes) and runs the initial band fix immediately.
+6. Reads the active SIM ICCID and writes `/data/u5gmax-bandfixer/config` (mode `600`).
+7. Downloads (with `curl -fsSL` + `bash -n` syntax validation) and installs all scripts to `/data/u5gmax-bandfixer/` and the CLI to `/usr/local/sbin/u5gmax-bandfixer`.
+8. Creates `/etc/cron.d/u5gmax-bandfixer` (`@reboot` + every 5 minutes) and runs the initial band fix immediately.
 
 ---
 
@@ -135,23 +131,23 @@ All interactive prompts read directly from `/dev/tty`, so profile selection work
 Open the interactive management menu (shows active database backend, U5G-Max IP, cron status, last result, live serving 5G/LTE band & signal quality, and reboot schedule):
 
 ```bash
-u5gmax-telekom-bandfixer
+u5gmax-bandfixer
 ```
 
 Or run any action directly from the shell:
 
 | Command | Description |
 | :--- | :--- |
-| `u5gmax-telekom-bandfixer` | Open the interactive management menu. |
-| `u5gmax-telekom-bandfixer check` | Run `band-fix.sh` immediately to check and enforce configured bands. |
-| `u5gmax-telekom-bandfixer status` | Query the modem live and display radio mode + LTE / 5G SA / 5G NSA compliance, with an option to apply the fix immediately on mismatch. |
-| `u5gmax-telekom-bandfixer profile` | Switch between the 4 Telekom DE presets or launch the **Interactive Custom Band Builder** and optionally apply immediately. |
-| `u5gmax-telekom-bandfixer logs` | Display the last 50 lines of `band-fix.log` with an option to `tail -f` live. |
-| `u5gmax-telekom-bandfixer reinstall-key` | Refresh UniFi SSH credentials from the database, rescan the modem host key, and reinstall the SSH public key on the U5G-Max. |
-| `u5gmax-telekom-bandfixer reboot-schedule` | Create, modify, or cancel a one-time, daily, or weekly modem reboot schedule (uses the gateway's local system timezone). |
-| `u5gmax-telekom-bandfixer diag` | Run system diagnostics: verify active profile, DB backend, detected modem model/IP, Device SSH state, `config` permissions (`600`), and live SSH connectivity. |
-| `u5gmax-telekom-bandfixer update` | Download the latest scripts from GitHub (verified via `curl -fsSL` and `bash -n` before replacing any file). |
-| `u5gmax-telekom-bandfixer uninstall` | Interactively confirm and completely remove the tool from the UCG/UDM. |
+| `u5gmax-bandfixer` | Open the interactive management menu. |
+| `u5gmax-bandfixer check` | Run `band-fix.sh` immediately to check and enforce configured bands. |
+| `u5gmax-bandfixer status` | Query the modem live and display radio mode + LTE / 5G SA / 5G NSA compliance, with an option to apply the fix immediately on mismatch. |
+| `u5gmax-bandfixer bands` | Launch the **Interactive Band Builder** to change your LTE / 5G NR bands and optionally apply immediately. |
+| `u5gmax-bandfixer logs` | Display the last 50 lines of `band-fix.log` with an option to `tail -f` live. |
+| `u5gmax-bandfixer reinstall-key` | Refresh UniFi SSH credentials from the database, rescan the modem host key, and reinstall the SSH public key on the U5G-Max. |
+| `u5gmax-bandfixer reboot-schedule` | Create, modify, or cancel a one-time, daily, or weekly modem reboot schedule (uses the gateway's local system timezone). |
+| `u5gmax-bandfixer diag` | Run system diagnostics: verify configured bands, DB backend, detected modem model/IP, Device SSH state, `config` permissions (`600`), and live SSH connectivity. |
+| `u5gmax-bandfixer update` | Download the latest scripts from GitHub (verified via `curl -fsSL` and `bash -n` before replacing any file). |
+| `u5gmax-bandfixer uninstall` | Interactively confirm and completely remove the tool from the UCG/UDM. |
 
 ---
 
@@ -169,16 +165,16 @@ Or run any action directly from the shell:
 
 1. **Run diagnostics first:**
    ```bash
-   u5gmax-telekom-bandfixer diag
+   u5gmax-bandfixer diag
    ```
 2. **Inspect the log:**
    ```bash
-   tail -n 100 /data/u5gmax-telekom-bandfixer/band-fix.log
+   tail -n 100 /data/u5gmax-bandfixer/band-fix.log
    ```
 3. **Common issues:**
    - *Device SSH disabled:* Enable Device SSH in UniFi Network (**Settings → Updates → Application "Network" → Device Updates → Device SSH Authentication**) and verify a username and password are set.
-   - *Modem unreachable right after reboot:* The U5G-Max takes ~5 minutes to boot and initialize its SIM/radio daemon; wait and re-run `u5gmax-telekom-bandfixer check`.
-   - *Different PostgreSQL port:* If your UniFi OS uses a non-default PostgreSQL port, set `PG_PORT` in `/data/u5gmax-telekom-bandfixer/config` (default is `5434`).
+   - *Modem unreachable right after reboot:* The U5G-Max takes ~5 minutes to boot and initialize its SIM/radio daemon; wait and re-run `u5gmax-bandfixer check`.
+   - *Different PostgreSQL port:* If your UniFi OS uses a non-default PostgreSQL port, set `PG_PORT` in `/data/u5gmax-bandfixer/config` (default is `5434`).
 
 ---
 
@@ -187,16 +183,16 @@ Or run any action directly from the shell:
 Either use the CLI:
 
 ```bash
-u5gmax-telekom-bandfixer uninstall
+u5gmax-bandfixer uninstall
 ```
 
 Or run the uninstaller directly:
 
 ```bash
-bash /data/u5gmax-telekom-bandfixer/uninstall.sh
+bash /data/u5gmax-bandfixer/uninstall.sh
 ```
 
-This removes the SSH key from the U5G-Max (best-effort), deletes both cron files (`/etc/cron.d/u5gmax-telekom-bandfixer` and `/etc/cron.d/u5gmax-telekom-bandfixer-reboot`), removes `/usr/local/sbin/u5gmax-telekom-bandfixer`, and deletes `/data/u5gmax-telekom-bandfixer/`.
+This removes the SSH key from the U5G-Max (best-effort), deletes both cron files (`/etc/cron.d/u5gmax-bandfixer` and `/etc/cron.d/u5gmax-bandfixer-reboot`), removes `/usr/local/sbin/u5gmax-bandfixer`, and deletes `/data/u5gmax-bandfixer/`.
 > [!CAUTION]
 > Active modem band settings remain in effect until the next modem reboot.
 
@@ -204,5 +200,5 @@ This removes the SSH key from the U5G-Max (best-effort), deletes both cron files
 
 ## Disclaimer
 
-* Not affiliated with Ubiquiti Inc. or Deutsche Telekom AG. Use at your own risk. Originally inspired by community [u5gmax-bandfix](https://github.com/royrijpma/u5gmax-bandfix) workflows and redesigned for Deutsche Telekom DE and UniFi Network PostgreSQL support.
+* Not affiliated with Ubiquiti Inc. or any mobile carrier. Use at your own risk. Originally inspired by community [u5gmax-bandfix](https://github.com/royrijpma/u5gmax-bandfix) workflows and redesigned with UniFi Network PostgreSQL support and an Interactive Band Builder.
 * Created with the assistance of Gemini Coding.

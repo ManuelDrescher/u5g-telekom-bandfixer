@@ -4,7 +4,7 @@
 set -euo pipefail
 exec </dev/null
 
-DATA_DIR="/data/u5gmax-telekom-bandfixer"
+DATA_DIR="/data/u5gmax-bandfixer"
 SCRIPT_DEST="$DATA_DIR/band-fix.sh"
 LOG_FILE="$DATA_DIR/band-fix.log"
 
@@ -24,7 +24,7 @@ ensure_tmp_dir
 if [ -f "$CONFIG" ]; then
     # shellcheck source=/dev/null
     source "$CONFIG" 2>/dev/null || true
-    resolve_band_profile 2>/dev/null || true
+    resolve_band_config 2>/dev/null || true
 fi
 
 # Restore main cron job if wiped by a UniFi OS firmware update (or migrate legacy hourly schedule)
@@ -58,7 +58,7 @@ if [ ! -f "$REBOOT_CRON_FILE" ] && [ -n "${REBOOT_TIME:-}" ] && [ -n "${REBOOT_S
 fi
 
 # Restore CLI binary from /data/ (or GitHub fallback with syntax validation)
-CLI_SRC="$DATA_DIR/u5gmax-telekom-bandfixer.sh"
+CLI_SRC="$DATA_DIR/u5gmax-bandfixer.sh"
 if [ ! -f "$CLI_DEST" ]; then
     mkdir -p "$(dirname "$CLI_DEST")"
     if [ -f "$CLI_SRC" ]; then
@@ -71,7 +71,7 @@ if [ ! -f "$CLI_DEST" ]; then
         lib_unregister_tmp "$_cli_tmp"
         log "CLI command restored from $CLI_SRC"
     elif command -v curl >/dev/null 2>&1; then
-        if download_verified_script "${REPO_RAW_BASE}/u5gmax-telekom-bandfixer.sh" "$CLI_DEST" 755; then
+        if download_verified_script "${REPO_RAW_BASE}/u5gmax-bandfixer.sh" "$CLI_DEST" 755; then
             log "CLI command restored from GitHub (${REPO_OWNER}/${REPO_NAME})"
         else
             log "CLI restore from GitHub failed"

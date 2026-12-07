@@ -1,7 +1,7 @@
 #!/bin/bash
-# u5gmax-telekom-bandfixer installer
+# u5gmax-bandfixer installer
 # Run directly from your UniFi Cloud Gateway shell:
-#   curl -fsSL https://raw.githubusercontent.com/ManuelDrescher/u5g-telekom-bandfixer/main/install.sh | bash
+#   curl -fsSL https://raw.githubusercontent.com/ManuelDrescher/u5gmax-bandfixer/main/install.sh | bash
 # Or locally from a cloned repository:
 #   bash install.sh
 
@@ -22,10 +22,10 @@ trap cleanup_installer EXIT INT TERM
 # when invoked via `curl ... | bash`.
 main() {
     local REPO_OWNER="ManuelDrescher"
-    local REPO_NAME="u5g-telekom-bandfixer"
+    local REPO_NAME="u5gmax-bandfixer"
     local REPO_BRANCH="${REPO_BRANCH:-main}"
     local REPO_RAW_BASE="https://raw.githubusercontent.com/${REPO_OWNER}/${REPO_NAME}/${REPO_BRANCH}"
-    local DATA_DIR="/data/u5gmax-telekom-bandfixer"
+    local DATA_DIR="/data/u5gmax-bandfixer"
     local RED='\033[0;31m' GREEN='\033[0;32m' YELLOW='\033[1;33m' BOLD='\033[1m' NC='\033[0m'
 
     msg()  { printf '%b%s%b\n' "$BOLD" "$*" "$NC"; }
@@ -34,7 +34,7 @@ main() {
     die()  { printf '%b✗ ERROR: %s%b\n' "$RED" "$*" "$NC" >&2; exit 1; }
 
     msg ""
-    msg "=== u5gmax-telekom-bandfixer installer ==="
+    msg "=== u5gmax-bandfixer installer ==="
     msg ""
 
     # --- Prerequisite checks ---
@@ -95,27 +95,28 @@ main() {
     ok "Database detected: $(db_backend_label)"
     msg ""
 
-    # --- Select Telekom DE profile or Custom Interactive Builder (reads safely from /dev/tty) ---
-    msg "Select your Telekom DE band profile:"
-    printf '  %b1)%b Telekom DE (Recommended — Block n28)     — LTE B1/3/7/8/20/32, 5G n1/78\n' "$BOLD" "$NC"
-    printf '  %b2)%b Telekom DE (Mid/High-Only)               — LTE B1/3/7/32,      5G n1/78\n' "$BOLD" "$NC"
-    printf '  %b3)%b Telekom DE (4CA LTE-Only)                — LTE B1/3/7/8/20/32, 5G off (mode=lte)\n' "$BOLD" "$NC"
-    printf '  %b4)%b Telekom DE (All Bands + 3G Lock)         — LTE B1/3/7/8/20/32, 5G n1/28/78\n' "$BOLD" "$NC"
-    printf '  %b5)%b Custom (Interactive Band Builder)        — Pick your own LTE & 5G bands\n' "$BOLD" "$NC"
-    printf '\n'
-    local _PROFILE_CHOICE=""
-    read_tty _PROFILE_CHOICE "  Choose [1]: " || true
+    # --- Configure bands via Interactive Band Builder (reads safely from /dev/tty) ---
+    if [ -f "$CONFIG" ]; then
+        CUSTOM_LTE=$(
+            # shellcheck source=/dev/null
+            source "$CONFIG" 2>/dev/null || true
+            printf '%s' "${CUSTOM_LTE:-}"
+        )
+        CUSTOM_NR5G_SA=$(
+            # shellcheck source=/dev/null
+            source "$CONFIG" 2>/dev/null || true
+            printf '%s' "${CUSTOM_NR5G_SA:-}"
+        )
+        CUSTOM_NR5G_NSA=$(
+            # shellcheck source=/dev/null
+            source "$CONFIG" 2>/dev/null || true
+            printf '%s' "${CUSTOM_NR5G_NSA:-}"
+        )
+    fi
+    msg "Configure your LTE / 5G bands using the Interactive Band Builder:"
+    prompt_band_builder || die "Band selection cancelled."
 
-    case "${_PROFILE_CHOICE:-1}" in
-        1|"") PROFILE="telekom";         resolve_band_profile ;;
-        2)    PROFILE="telekom_high";    resolve_band_profile ;;
-        3)    PROFILE="telekom_lte_4ca"; resolve_band_profile ;;
-        4)    PROFILE="telekom_all";     resolve_band_profile ;;
-        5)    prompt_custom_bands || die "Custom band selection cancelled." ;;
-        *)    die "Invalid choice — run install.sh again." ;;
-    esac
-
-    ok "Profile: $PROFILE_NAME (Mode: $REQUIRED_MODE | LTE: $LTE_REQUIRED | 5G SA: ${NR5G_SA_REQUIRED:-none} | 5G NSA: ${NR5G_NSA_REQUIRED:-none})"
+    ok "Bands: $BAND_SUMMARY (Mode: $REQUIRED_MODE | LTE: $LTE_REQUIRED | 5G SA: ${NR5G_SA_REQUIRED:-none} | 5G NSA: ${NR5G_NSA_REQUIRED:-none})"
     msg ""
 
     # --- Ensure sshpass is available ---
@@ -241,12 +242,9 @@ main() {
         printf 'SSH_USER=%s\n' "$(shell_quote "$SSH_USER")"
         printf 'SSH_PASS=%s\n' "$(shell_quote "$SSH_PASS")"
         printf 'MODEM_MODEL=%s\n' "$(shell_quote "${MODEM_MODEL:-UMBBE*}")"
-        printf 'PROFILE=%s\n' "$(shell_quote "$PROFILE")"
-        if [ "$PROFILE" = "custom" ]; then
-            printf 'CUSTOM_LTE=%s\n' "$(shell_quote "$CUSTOM_LTE")"
-            printf 'CUSTOM_NR5G_SA=%s\n' "$(shell_quote "$CUSTOM_NR5G_SA")"
-            printf 'CUSTOM_NR5G_NSA=%s\n' "$(shell_quote "$CUSTOM_NR5G_NSA")"
-        fi
+        printf 'CUSTOM_LTE=%s\n' "$(shell_quote "$CUSTOM_LTE")"
+        printf 'CUSTOM_NR5G_SA=%s\n' "$(shell_quote "$CUSTOM_NR5G_SA")"
+        printf 'CUSTOM_NR5G_NSA=%s\n' "$(shell_quote "$CUSTOM_NR5G_NSA")"
         if [ -n "$_prev_rtime" ] && [ -n "$_prev_rsched" ] && validate_reboot_time "$_prev_rtime"; then
             printf 'REBOOT_TIME=%s\n' "$(shell_quote "$_prev_rtime")"
             printf 'REBOOT_SCHEDULE=%s\n' "$(shell_quote "$_prev_rsched")"
@@ -263,7 +261,7 @@ main() {
     # --- Install scripts to /data/ and CLI to /usr/local/sbin/ ---
     msg "Installing scripts..."
     local _f _cp_tmp
-    for _f in lib.sh band-fix.sh on-boot.sh reboot-modem.sh uninstall.sh u5gmax-telekom-bandfixer.sh; do
+    for _f in lib.sh band-fix.sh on-boot.sh reboot-modem.sh uninstall.sh u5gmax-bandfixer.sh; do
         if [ "$USE_LOCAL" -eq 1 ]; then
             [ -f "$INSTALLER_DIR/$_f" ] || die "Missing local source file: $INSTALLER_DIR/$_f"
             bash -n "$INSTALLER_DIR/$_f" 2>/dev/null || die "Syntax error in $INSTALLER_DIR/$_f"
@@ -295,7 +293,7 @@ main() {
     mkdir -p "$(dirname "$CLI_DEST")"
     _cp_tmp=$(mktemp "$TMP_DIR/.cli-XXXXXX")
     lib_register_tmp "$_cp_tmp"
-    cp "$DATA_DIR/u5gmax-telekom-bandfixer.sh" "$_cp_tmp"
+    cp "$DATA_DIR/u5gmax-bandfixer.sh" "$_cp_tmp"
     chmod 755 "$_cp_tmp"
     mv "$_cp_tmp" "$CLI_DEST"
     chmod 755 "$CLI_DEST"
@@ -322,7 +320,7 @@ main() {
     ok "${APP_NAME} installed successfully!"
     printf '\n'
     printf '  Database:    %s\n' "$(db_backend_label)"
-    printf '  Profile:     %s\n' "$PROFILE_NAME"
+    printf '  Bands:       %s\n' "$BAND_SUMMARY"
     printf '  U5G-Max:     %s (%s)\n' "$U5G_IP" "${MODEM_MODEL:-UMBBE*}"
     printf '  ICCID:       %s\n' "$ICCID"
     printf '  Config:      %s (chmod 600)\n' "$CONFIG"

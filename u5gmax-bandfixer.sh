@@ -1,6 +1,6 @@
 #!/bin/bash
-# u5gmax-telekom-bandfixer — Interactive CLI for managing Telekom DE bands on UniFi U5G-Max
-# Installed to /usr/local/sbin/u5gmax-telekom-bandfixer
+# u5gmax-bandfixer — Interactive CLI for managing LTE/5G bands on UniFi U5G-Max
+# Installed to /usr/local/sbin/u5gmax-bandfixer
 
 set -euo pipefail
 
@@ -9,7 +9,7 @@ set -euo pipefail
     exit 1
 }
 
-DATA_DIR="/data/u5gmax-telekom-bandfixer"
+DATA_DIR="/data/u5gmax-bandfixer"
 if [ ! -f "$DATA_DIR/lib.sh" ]; then
     printf '\033[0;31m✗ ERROR: %s/lib.sh not found. Run install.sh first.\033[0m\n' "$DATA_DIR" >&2
     exit 1
@@ -27,18 +27,23 @@ die()   { printf '%b✗ ERROR: %s%b\n' "$R" "$*" "$NC" >&2; exit 1; }
 pause() { local _p; read_tty _p $'\nPress Enter to continue...' || true; }
 
 load_config() {
+    local _allow_empty="${1:-}"
     [ -f "$CONFIG" ] || die "Not installed ($CONFIG missing). Run install.sh first."
     # shellcheck source=/dev/null
     source "$CONFIG"
     : "${SSH_USER:?CONFIG missing SSH_USER}"
     validate_ssh_user "$SSH_USER" || die "Invalid SSH_USER in config."
-    resolve_band_profile
+    if [ "$_allow_empty" = "--allow-unconfigured" ]; then
+        resolve_band_config 2>/dev/null || true
+    else
+        resolve_band_config || die "No valid bands configured in $CONFIG. Run '${APP_NAME} bands' to configure."
+    fi
 }
 
 if [ -f "$CONFIG" ]; then
     # shellcheck source=/dev/null
     source "$CONFIG" 2>/dev/null || true
-    resolve_band_profile 2>/dev/null || true
+    resolve_band_config 2>/dev/null || true
     ensure_db_backend 2>/dev/null || true
 fi
 
@@ -255,11 +260,11 @@ print_header() {
     clear
     printf '%b' "$C"
     printf '╔════════════════════════════════════════════════════╗\n'
-    printf '║       u5gmax-telekom-bandfixer  v%-10s        ║\n' "$VERSION"
-    printf '║         Telekom DE Band Fixer — UniFi U5G-Max      ║\n'
+    printf '║           u5gmax-bandfixer  v%-10s            ║\n' "$VERSION"
+    printf '║          LTE/5G Band Fixer — UniFi U5G-Max         ║\n'
     printf '╠════════════════════════════════════════════════════╣\n'
     printf '%b' "$NC"
-    printf '  %bProfile:%b      %s\n' "$W" "$NC" "${PROFILE_NAME:-Telekom DE}"
+    printf '  %bBands:%b        %s\n' "$W" "$NC" "${BAND_SUMMARY:-(not configured)}"
     printf '  %bDatabase:%b     %s\n' "$W" "$NC" "$db_lbl"
     printf '  %bU5G-Max IP:%b   %b\n' "$W" "$NC" "$u5g_ip"
     printf '  %bCron:%b         %s\n' "$W" "$NC" "$cron"
@@ -279,7 +284,7 @@ print_header() {
 print_menu() {
     printf '  %b1)%b Force band check & fix now\n' "$W" "$NC"
     printf '  %b2)%b Show current band status\n' "$W" "$NC"
-    printf '  %b3)%b Switch band profile / Custom band builder\n' "$W" "$NC"
+    printf '  %b3)%b Configure bands (Interactive Band Builder)\n' "$W" "$NC"
     printf '  %b4)%b Show logs\n' "$W" "$NC"
     printf '  %b5)%b Reinstall SSH key on U5G-Max\n' "$W" "$NC"
     printf '  %b6)%b Schedule modem reboot (once / daily / weekly)\n' "$W" "$NC"
@@ -345,7 +350,7 @@ action_band_status() {
         | ssh "${ssh_opts[@]}" "${SSH_USER}@${u5g_ip}" "uiwwand-ctl" 2>/dev/null) || \
         { printf '%bCould not read band config from modem.%b\n' "$R" "$NC"; pause; return; }
 
-    printf '\n%bProfile:%b %s\n' "$W" "$NC" "$PROFILE_NAME"
+    printf '\n%bBands:%b   %s\n' "$W" "$NC" "$BAND_SUMMARY"
     printf '%bICCID:%b   %s\n\n' "$W" "$NC" "$iccid"
 
     local _pyrc=0
@@ -405,7 +410,7 @@ sys.exit(0 if ok else 1)
 
     if [ "$_pyrc" -ne 0 ]; then
         local _confirm=""
-        read_tty _confirm "  Non-compliant bands detected. Apply '${PROFILE_NAME}' fix now? [Y/n]: " || { pause; return; }
+        read_tty _confirm "  Non-compliant bands detected. Apply band fix now? [Y/n]: " || { pause; return; }
         case "${_confirm:-Y}" in
             [Yy]|"") bash "$BAND_FIX" && printf '\n%b✓ Fix applied.%b\n' "$G" "$NC" || printf '\n%b✗ Fix failed — see logs.%b\n' "$R" "$NC" ;;
             *) printf "Skipped.\n" ;;
@@ -414,20 +419,17 @@ sys.exit(0 if ok else 1)
     pause
 }
 
-_write_profile_to_config() {
+_write_bands_to_config() {
     ensure_tmp_dir
     local _tmp
-    _tmp=$(mktemp "$TMP_DIR/.prof-XXXXXX")
+    _tmp=$(mktemp "$TMP_DIR/.bands-XXXXXX")
     lib_register_tmp "$_tmp"
     chmod 600 "$_tmp"
-    grep -vE '^(PROFILE|PROFILE_NAME|REQUIRED_MODE|LTE_REQUIRED|NR5G_SA_REQUIRED|NR5G_NSA_REQUIRED|CUSTOM_LTE|CUSTOM_NR5G_SA|CUSTOM_NR5G_NSA)=' "$CONFIG" > "$_tmp" || true
+    grep -vE '^(PROFILE|PROFILE_NAME|BAND_SUMMARY|REQUIRED_MODE|LTE_REQUIRED|NR5G_SA_REQUIRED|NR5G_NSA_REQUIRED|CUSTOM_LTE|CUSTOM_NR5G_SA|CUSTOM_NR5G_NSA)=' "$CONFIG" > "$_tmp" || true
     {
-        printf 'PROFILE=%s\n' "$(shell_quote "$PROFILE")"
-        if [ "$PROFILE" = "custom" ]; then
-            printf 'CUSTOM_LTE=%s\n' "$(shell_quote "$CUSTOM_LTE")"
-            printf 'CUSTOM_NR5G_SA=%s\n' "$(shell_quote "$CUSTOM_NR5G_SA")"
-            printf 'CUSTOM_NR5G_NSA=%s\n' "$(shell_quote "$CUSTOM_NR5G_NSA")"
-        fi
+        printf 'CUSTOM_LTE=%s\n' "$(shell_quote "$CUSTOM_LTE")"
+        printf 'CUSTOM_NR5G_SA=%s\n' "$(shell_quote "$CUSTOM_NR5G_SA")"
+        printf 'CUSTOM_NR5G_NSA=%s\n' "$(shell_quote "$CUSTOM_NR5G_NSA")"
     } >> "$_tmp"
     chmod 600 "$_tmp"
     mv "$_tmp" "$CONFIG"
@@ -435,32 +437,14 @@ _write_profile_to_config() {
     lib_unregister_tmp "$_tmp"
 }
 
-action_switch_profile() {
-    load_config
-    printf '\n%bSwitch band profile%b\n\n' "$Y" "$NC"
-    printf '  %b1)%b Telekom DE (Recommended — Block n28)     — LTE B1/3/7/8/20/32, 5G n1/78\n' "$W" "$NC"
-    printf '  %b2)%b Telekom DE (Mid/High-Only)               — LTE B1/3/7/32,      5G n1/78\n' "$W" "$NC"
-    printf '  %b3)%b Telekom DE (4CA LTE-Only)                — LTE B1/3/7/8/20/32, 5G off (mode=lte)\n' "$W" "$NC"
-    printf '  %b4)%b Telekom DE (All Bands + 3G Lock)         — LTE B1/3/7/8/20/32, 5G n1/28/78\n' "$W" "$NC"
-    printf '  %b5)%b Custom (Interactive Band Builder)        — Pick your own LTE & 5G bands\n' "$W" "$NC"
-    printf '  %b0)%b Cancel\n' "$W" "$NC"
-    printf '\n  Current: %b%s%b\n\n' "$W" "$PROFILE_NAME" "$NC"
-    local _PCHOICE=""
-    read_tty _PCHOICE "  Choose: " || return
+action_configure_bands() {
+    load_config --allow-unconfigured
+    printf '\n  Current: %b%s%b\n' "$W" "${BAND_SUMMARY:-(not configured)}" "$NC"
+    prompt_band_builder || return
 
-    case "$_PCHOICE" in
-        1) PROFILE="telekom";         resolve_band_profile ;;
-        2) PROFILE="telekom_high";    resolve_band_profile ;;
-        3) PROFILE="telekom_lte_4ca"; resolve_band_profile ;;
-        4) PROFILE="telekom_all";     resolve_band_profile ;;
-        5) prompt_custom_bands || return ;;
-        0) return ;;
-        *) printf '%bInvalid choice.%b\n' "$R" "$NC"; pause; return ;;
-    esac
+    _write_bands_to_config
 
-    _write_profile_to_config
-
-    printf '\n%b✓ Profile switched to: %s%b\n' "$G" "$PROFILE_NAME" "$NC"
+    printf '\n%b✓ Band configuration updated: %s%b\n' "$G" "$BAND_SUMMARY" "$NC"
     printf '  Radio mode:     %b%s%b\n' "$W" "$REQUIRED_MODE" "$NC"
     printf '  LTE bands:      %b%s%b\n' "$W" "$LTE_REQUIRED" "$NC"
     printf '  NR5G SA bands:  %b%s%b\n' "$W" "${NR5G_SA_REQUIRED:-(none)}" "$NC"
@@ -642,7 +626,7 @@ action_diagnostics() {
     local _db _ip _model _user _en _cfg_perm
     _db=$(db_backend_label)
     printf "  Repository:     %s\n" "$REPO_RAW_BASE"
-    printf "  Active profile: %s\n" "${PROFILE_NAME:-Telekom DE}"
+    printf "  Active bands:   %s\n" "${BAND_SUMMARY:-(not configured)}"
     printf "  DB backend:     %s\n" "$_db"
     _model=$(db_get_u5g_model 2>/dev/null) || _model="(not found)"
     _ip=$(db_get_u5g_ip 2>/dev/null) || _ip="(not found)"
@@ -678,7 +662,7 @@ action_update() {
     lib_register_tmp "$_stage"
 
     local _ok=0 _fail=0 _f
-    local -a _files=(lib.sh band-fix.sh on-boot.sh reboot-modem.sh uninstall.sh u5gmax-telekom-bandfixer.sh)
+    local -a _files=(lib.sh band-fix.sh on-boot.sh reboot-modem.sh uninstall.sh u5gmax-bandfixer.sh)
     for _f in "${_files[@]}"; do
         if download_verified_script "${REPO_RAW_BASE}/${_f}" "${_stage}/${_f}" 755; then
             printf '  %b✓%b %s (verified)\n' "$G" "$NC" "$_f"
@@ -698,7 +682,7 @@ action_update() {
         local _cli_tmp
         _cli_tmp=$(mktemp "$TMP_DIR/.cli-XXXXXX")
         lib_register_tmp "$_cli_tmp"
-        cp "${DATA_DIR}/u5gmax-telekom-bandfixer.sh" "$_cli_tmp"
+        cp "${DATA_DIR}/u5gmax-bandfixer.sh" "$_cli_tmp"
         chmod 755 "$_cli_tmp"
         mv "$_cli_tmp" "$CLI_DEST"
         chmod 755 "$CLI_DEST"
@@ -743,7 +727,7 @@ if [ $# -gt 0 ]; then
     case "$1" in
         check)           action_force_check ;;
         status)          action_band_status ;;
-        profile)         action_switch_profile ;;
+        bands|profile)   action_configure_bands ;;
         logs)            action_show_logs ;;
         reinstall-key)   action_reinstall_key ;;
         reboot-schedule) action_schedule_reboot ;;
@@ -751,7 +735,7 @@ if [ $# -gt 0 ]; then
         update)          action_update ;;
         uninstall)       action_uninstall ;;
         *)
-            printf "Usage: %s [check|status|profile|logs|reinstall-key|reboot-schedule|diag|update|uninstall]\n" "$APP_NAME"
+            printf "Usage: %s [check|status|bands|logs|reinstall-key|reboot-schedule|diag|update|uninstall]\n" "$APP_NAME"
             printf "       %s  (interactive menu)\n" "$APP_NAME"
             exit 1
             ;;
@@ -774,7 +758,7 @@ while true; do
     case "$CHOICE" in
         1) action_force_check; refresh_signal_summary ;;
         2) action_band_status ;;
-        3) action_switch_profile; refresh_signal_summary ;;
+        3) action_configure_bands; refresh_signal_summary ;;
         4) action_show_logs ;;
         5) action_reinstall_key; refresh_signal_summary ;;
         6) action_schedule_reboot; refresh_signal_summary ;;

@@ -1,5 +1,5 @@
 #!/bin/bash
-# band-fix.sh — Enforce Telekom DE LTE/NR5G bands on UniFi U5G-Max from Cloud Gateway
+# band-fix.sh — Enforce configured LTE/NR5G bands on UniFi U5G-Max from Cloud Gateway
 
 set -euo pipefail
 exec </dev/null
@@ -267,7 +267,7 @@ rotate_log
 source "$CONFIG"
 : "${SSH_USER:?CONFIG missing SSH_USER}"
 validate_ssh_user "$SSH_USER" || die "Invalid SSH_USER in config"
-resolve_band_profile
+resolve_band_config || die "No valid bands configured in $CONFIG (run '${APP_NAME} bands' or install.sh)"
 ensure_db_backend 2>/dev/null || true
 
 # Migrate legacy hourly (:05) cron schedule to every 5 minutes after in-place script updates
@@ -447,7 +447,7 @@ fi
 # --- Compliance check ---
 MISMATCHES=$(check_compliance "$CURRENT") || die "Could not parse get-radio-pref JSON response"
 if [ -z "$MISMATCHES" ]; then
-    log "OK: Band configuration matches ${PROFILE_NAME} — nothing to do ($U5G_IP)"
+    log "OK: Band configuration matches (${BAND_SUMMARY}) — nothing to do ($U5G_IP)"
     exit 0
 fi
 
@@ -459,12 +459,12 @@ done <<< "$MISMATCHES"
 
 # --- Apply band fix ---
 if [ "$REQUIRED_MODE" = "5gnr,lte" ]; then
-    log "Applying ${PROFILE_NAME} band configuration (mode=$REQUIRED_MODE, LTE=$LTE_REQUIRED, SA=$NR5G_SA_REQUIRED, NSA=$NR5G_NSA_REQUIRED)..."
+    log "Applying band configuration (${BAND_SUMMARY}; mode=$REQUIRED_MODE, LTE=$LTE_REQUIRED, SA=$NR5G_SA_REQUIRED, NSA=$NR5G_NSA_REQUIRED)..."
     PAYLOAD=$(printf \
         '{"method":"set-radio-pref","params":{"iccid":"%s","mode":"5gnr,lte","lte_band":"%s","nr5g_sa_band":"%s","nr5g_nsa_band":"%s"}}' \
         "$ICCID" "$LTE_REQUIRED" "$NR5G_SA_REQUIRED" "$NR5G_NSA_REQUIRED")
 else
-    log "Applying ${PROFILE_NAME} band configuration (mode=$REQUIRED_MODE, LTE=$LTE_REQUIRED)..."
+    log "Applying band configuration (${BAND_SUMMARY}; mode=$REQUIRED_MODE, LTE=$LTE_REQUIRED)..."
     PAYLOAD=$(printf \
         '{"method":"set-radio-pref","params":{"iccid":"%s","mode":"lte","lte_band":"%s"}}' \
         "$ICCID" "$LTE_REQUIRED")
@@ -486,5 +486,5 @@ if [ -n "$REMAINING" ]; then
     die "Fix applied but config still non-compliant: $REMAINING"
 fi
 
-log "VERIFIED: ${PROFILE_NAME}-compliant band configuration confirmed"
+log "VERIFIED: Band configuration confirmed (${BAND_SUMMARY})"
 log "Done."

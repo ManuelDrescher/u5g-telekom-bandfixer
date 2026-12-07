@@ -1,13 +1,13 @@
 #!/bin/bash
-# uninstall.sh — Completely remove u5gmax-telekom-bandfixer from the Cloud Gateway
+# uninstall.sh — Completely remove u5gmax-bandfixer from the Cloud Gateway
 
 set -euo pipefail
 
-APP_NAME="u5gmax-telekom-bandfixer"
-DATA_DIR="/data/u5gmax-telekom-bandfixer"
-CRON_FILE="/etc/cron.d/u5gmax-telekom-bandfixer"
-REBOOT_CRON_FILE="/etc/cron.d/u5gmax-telekom-bandfixer-reboot"
-CLI_DEST="/usr/local/sbin/u5gmax-telekom-bandfixer"
+APP_NAME="u5gmax-bandfixer"
+DATA_DIR="/data/u5gmax-bandfixer"
+CRON_FILE="/etc/cron.d/u5gmax-bandfixer"
+REBOOT_CRON_FILE="/etc/cron.d/u5gmax-bandfixer-reboot"
+CLI_DEST="/usr/local/sbin/u5gmax-bandfixer"
 SSH_KEY="$DATA_DIR/id_ed25519"
 KNOWN_HOSTS="$DATA_DIR/known_hosts"
 CONFIG="$DATA_DIR/config"
