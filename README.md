@@ -15,9 +15,11 @@
 # u5gmax-bandfixer
 
 > [!IMPORTANT]
-> **Deutsche Telekom — LTE Band 1 (2,100 MHz) / 5G n1 Update (May 2026):**
+> **LTE Band 1 (2,100 MHz) to 5G n1 migration:**
 >
-> LTE Band 1 (2,100 MHz) is still active at select Telekom sites. While Telekom shut down 4G/5G Dynamic Spectrum Sharing (DSS) on this frequency in **May 2026** to prioritize 5G (**n1**), pure LTE Band 1 (**B1**) remains operational at older 4G-only towers, indoor repeaters, and sites awaiting hardware upgrades.
+> LTE Band 1 (2,100 MHz) is still active at select sites. While 4G/5G Dynamic Spectrum Sharing (DSS) on this frequency is currently being shut down to prioritize 5G (n1), pure LTE Band 1 (B1) remains operational at older 4G-only towers, indoor repeaters, and sites awaiting hardware upgrades.
+> At sites where the migration has been completed, LTE Band 1 (B1) is no longer available.
+> Consequently, a sudden drop in bandwidth can occur at a migrated site. In cases where LTE Band 1 (B1) was previously combined with 5G n28 (leaving U5G stuck on n28), the removal of LTE Band 1 (B1) results in an entire frequency band missing afterward.
 
 ---
 
