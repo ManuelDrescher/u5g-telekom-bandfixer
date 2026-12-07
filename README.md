@@ -51,8 +51,8 @@ Enforcing band preferences manually on the U5G-Max is not enough because:
 
 During installation — and at any time afterwards from the interactive management menu (`u5gmax-bandfixer` → **3) Configure bands**, or directly via `u5gmax-bandfixer bands`) — the **Interactive Band Builder** guides you through selecting the exact bands to enforce:
 
-1. **Step 1/2 — 4G/LTE Bands:** Toggle common 4G/LTE bands (`B1`, `B3`, `B7`, `B8`, `B20`, `B32`), toggle all/none (`a` / `n`), or toggle any additional 4G/LTE band via `b` (e.g. `b28`, `b42`).
-2. **Step 2/2 — 5G NR Bands:** Toggle common 5G bands (`n1`, `n28`, `n78`), add any other band via `n` (e.g. `n3`, `n7`, `n77`), or select none (`n`) for pure 4G/LTE -only mode (`mode=lte`). You can also optionally configure separate band lists for **5G SA** and **5G NSA**.
+1. **Step 1/2 — 4G/LTE Bands:** Toggle preferred 4G/LTE bands (`B1`, `B3`, `B7`, `B8`, `B20`, `B32`), toggle all/none (`a` / `n`), or toggle any additional 4G/LTE band via `b` (e.g. `b28`, `b42`).
+2. **Step 2/2 — 5G NR Bands:** Toggle preferred 5G bands (`n1`, `n28`, `n78`), add any other band via `n` (e.g. `n3`, `n7`, `n77`), or select none (`n`) for pure 4G/LTE -only mode (`mode=lte`). You can also optionally configure separate band lists for **5G SA** and **5G NSA**.
    
 > [!NOTE]
 > If your initial band selection doesn't meet your expectations, don't be discouraged: try testing different band combinations via the interactive management menu (`u5gmax-bandfixer` → **3) Configure bands**, or directly with `u5gmax-bandfixer bands`).
