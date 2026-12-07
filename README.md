@@ -14,7 +14,7 @@
 
 # u5gmax-bandfixer
 
-**Persistent LTE/5G band enforcement for the UniFi U5G-Max modem, managed automatically from your UCG/UDM.**  
+**Persistent 4G-LTE/5G band enforcement for the UniFi U5G-Max modem, managed automatically from your UCG/UDM.**  
 Works natively with both newer UniFi Network versions (**PostgreSQL**) and older versions (**MongoDB**) — the right database backend is detected automatically.
 
 ## Why This Exists
