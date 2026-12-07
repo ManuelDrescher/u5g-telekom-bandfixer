@@ -96,7 +96,7 @@ Or invoke any action directly via CLI:
 | `u5gmax-bandfixer uninstall` | `9)` | Confirm and completely remove `u5gmax-bandfixer`. |
 
 > [!TIP]
-> **Choosing the right bands:** Check which bands your local tower actually provides first (e.g. via [CellMapper](https://www.cellmapper.net/)). Some trial and error may be needed — for example, disabling unused bands like `n78` in addition to `n28` can help the U5G-Max negotiate better 4G/LTE carrier aggregation. If a combination drops connectivity, simply change it back via `u5gmax-bandfixer bands`.
+> **Choosing the right bands:** Check which bands your local tower actually provides first (e.g. via [CellMapper](https://www.cellmapper.net/)). Some trial and error may be needed — for example, disabling unused bands like `n78` in addition to `n28` can help the U5G-Max negotiate better carrier aggregation. If a combination drops connectivity, simply change it back via `u5gmax-bandfixer bands`.
 
 ---
 
