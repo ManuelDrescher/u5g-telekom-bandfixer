@@ -33,6 +33,11 @@ die() {
     exit 1
 }
 
+retry_fail() {
+    log "WARNING: $*"
+    exit "$EXIT_RETRY"
+}
+
 rotate_log() {
     if [ -f "$LOG_FILE" ] && [ "$(stat -c%s "$LOG_FILE" 2>/dev/null || echo 0)" -gt "$LOG_MAX_BYTES" ]; then
         ensure_tmp_dir
@@ -286,9 +291,9 @@ if validate_ip "$LAST_IP"; then
 else
     log "No cached IP — querying UniFi DB..."
     U5G_IP=$(db_get_u5g_ip 2>/dev/null) || U5G_IP=""
-    [ -n "$U5G_IP" ] || die "U5G-Max (UMBBE*) not found in UniFi DB and no cached IP"
-    validate_ip "$U5G_IP" || die "Invalid IP address from UniFi DB: '$(strip_nonprintable "$U5G_IP")'"
-    _update_known_hosts "" "$U5G_IP" || die "Could not scan SSH host key for $U5G_IP"
+    [ -n "$U5G_IP" ] || retry_fail "U5G-Max (UMBBE*) not found in UniFi DB and no cached IP — will retry"
+    validate_ip "$U5G_IP" || retry_fail "Invalid IP address from UniFi DB: '$(strip_nonprintable "$U5G_IP")' — will retry"
+    _update_known_hosts "" "$U5G_IP" || retry_fail "Could not scan SSH host key for $U5G_IP — will retry"
 fi
 
 SSH_OPTS=(-i "$SSH_KEY" -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=10 -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$KNOWN_HOSTS")
@@ -377,11 +382,11 @@ if [ -z "$ICCID" ]; then
     elif [ -n "${ICCID_CACHE:-}" ]; then
         ICCID=$(strip_nonprintable "$ICCID_CACHE")
     fi
-    [ -n "$ICCID" ] || die "Could not read ICCID from modem and no cache available"
+    [ -n "$ICCID" ] || retry_fail "Could not read ICCID from modem and no cache available — will retry"
     log "WARNING: Using cached ICCID (modem may still be initializing)"
 fi
 
-validate_iccid "$ICCID" || die "Invalid ICCID: '$ICCID'"
+validate_iccid "$ICCID" || retry_fail "Invalid ICCID: '$ICCID' — will retry"
 log_step "ICCID: $ICCID"
 
 _cached_iccid=""
@@ -393,7 +398,7 @@ fi
 # --- Fetch current band configuration ---
 log_step "Fetching current band config..."
 _uiwwand_call "$(printf '{"method":"get-radio-pref","params":{"iccid":"%s"}}' "$ICCID")" || \
-    die "get-radio-pref failed${_UIWWAND_ERR:+ ($_UIWWAND_ERR)}"
+    retry_fail "get-radio-pref failed${_UIWWAND_ERR:+ ($_UIWWAND_ERR)} — will retry"
 CURRENT="$_UIWWAND_OUT"
 
 if [ -z "$CURRENT" ]; then
@@ -434,7 +439,7 @@ if [ "$RAT_MODE" = "WCDMA" ]; then
     fi
 
     _uiwwand_call "$(printf '{"method":"get-radio-pref","params":{"iccid":"%s"}}' "$ICCID")" || \
-        die "get-radio-pref failed after WCDMA recovery"
+        retry_fail "get-radio-pref failed after WCDMA recovery${_UIWWAND_ERR:+ ($_UIWWAND_ERR)} — will retry"
     CURRENT="$_UIWWAND_OUT"
     if [ -z "$CURRENT" ]; then
         log "WARNING: uiwwand-ctl returned empty after WCDMA recovery — will retry"
@@ -448,7 +453,7 @@ if ! json_result_ok "$CURRENT"; then
     log "WARNING: Unexpected get-radio-pref response (will retry): $CURRENT"
     exit "$EXIT_RETRY"
 fi
-MISMATCHES=$(check_compliance "$CURRENT") || die "Could not parse get-radio-pref JSON response"
+MISMATCHES=$(check_compliance "$CURRENT") || retry_fail "Could not parse get-radio-pref JSON response — will retry"
 if [ -z "$MISMATCHES" ]; then
     log "OK: Band configuration matches (${BAND_SUMMARY}) — nothing to do ($U5G_IP)"
     exit 0
@@ -473,21 +478,33 @@ else
         "$ICCID" "$LTE_REQUIRED")
 fi
 
-_uiwwand_call "$PAYLOAD" || die "set-radio-pref command failed${_UIWWAND_ERR:+ ($_UIWWAND_ERR)}"
+_uiwwand_call "$PAYLOAD" || retry_fail "set-radio-pref command failed${_UIWWAND_ERR:+ ($_UIWWAND_ERR)} — will retry"
 if json_result_ok "$_UIWWAND_OUT"; then
     log "SUCCESS: Band configuration applied"
 else
-    die "Unexpected response from set-radio-pref: $_UIWWAND_OUT"
+    retry_fail "Unexpected response from set-radio-pref (will retry): $_UIWWAND_OUT"
 fi
 
-# --- Verify ---
+# --- Verify (brief pause + 1 retry for asynchronous modem commit) ---
 log "Verifying..."
-_uiwwand_call "$(printf '{"method":"get-radio-pref","params":{"iccid":"%s"}}' "$ICCID")" || \
-    die "verify get-radio-pref failed"
-REMAINING=$(check_compliance "$_UIWWAND_OUT") || die "Could not parse verify JSON response"
-if [ -n "$REMAINING" ]; then
-    die "Fix applied but config still non-compliant: $REMAINING"
-fi
+sleep 2
+_verified=0
+REMAINING=""
+for _vtry in 1 2; do
+    _uiwwand_call "$(printf '{"method":"get-radio-pref","params":{"iccid":"%s"}}' "$ICCID")" || \
+        retry_fail "verify get-radio-pref failed${_UIWWAND_ERR:+ ($_UIWWAND_ERR)} — will retry"
+    if json_result_ok "$_UIWWAND_OUT"; then
+        REMAINING=$(check_compliance "$_UIWWAND_OUT") || retry_fail "Could not parse verify JSON response — will retry"
+        if [ -z "$REMAINING" ]; then
+            _verified=1
+            break
+        fi
+    else
+        REMAINING="unexpected response: $_UIWWAND_OUT"
+    fi
+    [ "$_vtry" -eq 1 ] && sleep 3
+done
+[ "$_verified" -eq 1 ] || retry_fail "Fix applied but config still non-compliant (will retry): $REMAINING"
 
 log "VERIFIED: Band configuration confirmed (${BAND_SUMMARY})"
 log "Done."

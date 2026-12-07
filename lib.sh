@@ -29,6 +29,8 @@ CRON_FILE="/etc/cron.d/u5gmax-bandfixer"
 REBOOT_CRON_FILE="/etc/cron.d/u5gmax-bandfixer-reboot"
 # shellcheck disable=SC2034
 CLI_DEST="/usr/local/sbin/u5gmax-bandfixer"
+# shellcheck disable=SC2034
+ON_BOOT_HOOK="/data/on_boot.d/99-u5gmax-bandfixer.sh"
 
 # Default DB settings (can be overridden in config)
 : "${DB_MODE:=auto}"
@@ -166,6 +168,25 @@ PATH=/usr/local/sbin:/usr/local/bin:/sbin:/bin:/usr/sbin:/usr/bin
 @reboot root ${DATA_DIR}/on-boot.sh >> ${LOG_FILE} 2>&1
 */5 * * * * root ${DATA_DIR}/band-fix.sh >> ${LOG_FILE} 2>&1
 EOF
+}
+
+# Install optional persistent boot hook if /data/on_boot.d (udm-boot / unifios-utilities) exists
+ensure_on_boot_hook() {
+    local _hook_dir
+    _hook_dir=$(dirname "$ON_BOOT_HOOK")
+    [ -d "$_hook_dir" ] && [ -w "$_hook_dir" ] || return 0
+    local _htmp
+    _htmp=$(mktemp "${_hook_dir}/.u5gmax-hook-XXXXXX")
+    lib_register_tmp "$_htmp"
+    cat > "$_htmp" << EOF
+#!/bin/bash
+# Persistent boot hook for ${APP_NAME} (non-blocking)
+[ -x "${DATA_DIR}/on-boot.sh" ] && nohup "${DATA_DIR}/on-boot.sh" >> "${LOG_FILE}" 2>&1 </dev/null &
+EOF
+    chmod 755 "$_htmp"
+    mv "$_htmp" "$ON_BOOT_HOOK"
+    chmod 755 "$ON_BOOT_HOOK"
+    lib_unregister_tmp "$_htmp"
 }
 
 # --- Verified script download (HTTP fail check + bash syntax check + atomic replace) ---
@@ -346,7 +367,11 @@ _keyscan_bg() {
 modem_install_pubkey() {
     local _user="$1" _ip="$2" _pass="$3"
     local _err_var="${4:-}"
-    [ -f "${SSH_KEY}.pub" ] || return 1
+    if [ ! -f "${SSH_KEY}.pub" ]; then
+        [ -f "$SSH_KEY" ] || return 1
+        ssh-keygen -y -f "$SSH_KEY" > "${SSH_KEY}.pub" 2>/dev/null || return 1
+        chmod 644 "${SSH_KEY}.pub"
+    fi
     ensure_tmp_dir
 
     local _pf _out _err _rc=0

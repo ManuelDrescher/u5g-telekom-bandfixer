@@ -309,9 +309,10 @@ main() {
     lib_unregister_tmp "$_cp_tmp"
     ok "Scripts installed to $DATA_DIR and $CLI_DEST"
 
-    # --- Install cron job ---
+    # --- Install cron job (+ optional /data/on_boot.d hook) ---
     msg "Installing cron job..."
     write_main_cron
+    ensure_on_boot_hook
     ok "Cron job installed: $CRON_FILE (on-boot + every 5 min)"
 
     # --- Apply initial band fix ---

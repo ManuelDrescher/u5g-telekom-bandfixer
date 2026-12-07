@@ -68,12 +68,12 @@ During installation — and at any time afterwards from the interactive manageme
 ## Everything Handled Automatically
 
 - **Automatic database detection (`lib.sh`):** Queries the local UniFi Network database (PostgreSQL on newer versions, MongoDB on older versions) for any adopted `UMBBE*` device and its site's Device SSH credentials.
-- **5-minute band enforcement (`band-fix.sh`):** Runs every 5 minutes via cron (`*/5 * * * *`), reads the live SIM ICCID via `get-sim-state`, checks `get-radio-pref` against your configured bands, applies `set-radio-pref` only when non-compliant, and verifies the result immediately.
+- **5-minute band enforcement (`band-fix.sh`):** Runs every 5 minutes via cron (`*/5 * * * *`), reads the live SIM ICCID via `get-sim-state`, checks `get-radio-pref` against your configured bands, applies `set-radio-pref` only when non-compliant, and verifies the result after a brief commit pause (with automatic retry for transient modem/daemon errors).
 - **3G/WCDMA fallback recovery (`band-fix.sh`):** Checks `get-radio-status` on every run. If the modem ever gets stuck on `WCDMA`, it forces the configured radio mode (`5gnr,lte` or `lte`), polls up to 60 seconds for reregistration, and then re-verifies band compliance.
-- **Self-healing after modem reboots & IP/credential changes (`band-fix.sh`):** Because the U5G-Max runs on `tmpfs`, a modem reboot erases its SSH host keys and `authorized_keys` (and may assign a new WAN/LAN IP). When SSH fails, `band-fix.sh` polls the UniFi database for the updated IP, syncs rotated UniFi device SSH credentials if they changed, verifies the target IP directly against the local UniFi database, rescans the host key, reinstalls the public key (into both `/etc/dropbear/authorized_keys` for Dropbear and `~/.ssh/authorized_keys`), and continues enforcing bands.
-- **Firmware-update & gateway-reboot persistence (`on-boot.sh`):** Triggered via `@reboot`, restores `/etc/cron.d/u5gmax-bandfixer`, recurring reboot schedules, and `/usr/local/sbin/u5gmax-bandfixer` if a UniFi OS update wiped them, then polls up to 10 minutes until the U5G-Max is reachable via SSH and `band-fix.sh` succeeds.
-- **Scheduled modem reboots (`reboot-modem.sh`):** Supports one-time, daily, and weekly reboots (useful if your carrier's PPPoE/mobile IP renewal drifts into daytime hours). After sending the reboot command and waiting 60 seconds for the reboot cycle to start, it polls TCP port 22 via `ssh-keyscan` (since the old SSH key is wiped on reboot) and invokes `band-fix.sh` with automatic retries to self-heal SSH and re-apply bands as soon as the modem is back online.
-- **Cron-safe execution & housekeeping:** Uses a kernel `flock` singleton lock in `/run` (with atomic `mkdir` fallback) so overlapping runs never collide, wraps database, SSH, and `ssh-keyscan` calls in hard `SIGKILL` timeouts, and rotates `band-fix.log` once it exceeds 512 KB.
+- **Self-healing after modem reboots & IP/credential changes (`band-fix.sh`):** Because the U5G-Max runs on `tmpfs`, a modem reboot erases its SSH host keys and `authorized_keys` (and may assign a new WAN/LAN IP). When SSH fails, `band-fix.sh` polls the UniFi database for the updated IP, syncs rotated UniFi device SSH credentials if they changed, verifies the target IP directly against the local UniFi database, rescans the host key, reinstalls the public key (into both `/etc/dropbear/authorized_keys` for Dropbear and `~/.ssh/authorized_keys`, regenerating `.pub` automatically if needed), and continues enforcing bands.
+- **Firmware-update & gateway-reboot persistence (`on-boot.sh`):** Triggered via `@reboot` (and automatically hooked into `/data/on_boot.d/` if present), restores `/etc/cron.d/u5gmax-bandfixer`, recurring reboot schedules, `/usr/local/sbin/u5gmax-bandfixer`, and `sshpass` if a UniFi OS update wiped them, then polls up to 10 minutes until the U5G-Max is reachable via SSH and `band-fix.sh` succeeds. *(Note: After a full UniFi OS rootfs upgrade without `/data/on_boot.d`, running `bash /data/u5gmax-bandfixer/on-boot.sh` once restores everything immediately from `/data/`.)*
+- **Scheduled modem reboots (`reboot-modem.sh`):** Supports one-time, daily, and weekly reboots (useful if your carrier's PPPoE/mobile IP renewal drifts into daytime hours). Verifies SSH connectivity beforehand (self-healing via `band-fix.sh` if keys or IP changed), removes one-time schedules only after the reboot command succeeds, waits 60 seconds for shutdown, polls TCP port 22 via `ssh-keyscan` (up to 14 min with periodic DB IP refresh), and invokes `band-fix.sh` with up to 12 automatic retries (~3 min) to self-heal SSH and re-apply bands as soon as the modem is back online.
+- **Cron-safe execution & housekeeping:** Uses a kernel `flock` singleton lock in `/run` (with atomic `mkdir` fallback) for both `band-fix.sh` and `on-boot.sh` so overlapping runs never collide, wraps database, SSH, and `ssh-keyscan` calls in hard `SIGKILL` timeouts, and rotates `band-fix.log` once it exceeds 512 KB.
 
 ### Recovery & Re-Enforcement Timings
 
@@ -83,11 +83,12 @@ How quickly your band configuration is re-applied once the hardware has finished
 | Scenario | Time Until Bands Are Re-Applied | How It Works |
 | :--- | :--- | :--- |
 | **Gateway reboot only** *(modem stays online)* | **~5–15 seconds** | `on-boot.sh` uses the cached modem IP immediately, verifies SSH port 22, and runs `band-fix.sh` without waiting for the UniFi DB to finish booting. |
-| **Gateway + modem reboot** *(e.g. power outage)* | **~10–30 seconds** *(after modem boot)* | `on-boot.sh` polls port 22 every 10s, then invokes `band-fix.sh` to reinstall the SSH key and enforce bands (retrying every 15s while `uiwwand` initializes). |
-| **Scheduled modem reboot** *(`reboot-modem.sh`)* | **~15–30 seconds** *(after modem boot)* | Waits 60s for shutdown, polls port 22 every 10s, pauses 10s for `uiwwand`, then runs `band-fix.sh` with automatic 15s retries. |
-| **Manual / unplanned modem reboot** *(UniFi UI, crash, power cycle)* | **~5 seconds to max. 5 minutes** *(avg. ~2.5 min after modem boot)* | Caught on the next `*/5` cron tick; `band-fix.sh` self-heals the wiped SSH key and re-applies bands in ~3–5s. |
-| **Silent controller reset** *(UniFi resets bands without reboot)* | **~2 seconds to max. 5 minutes** *(avg. ~2.5 min)* | Detected on the next `*/5` cron tick and corrected immediately (~1–2s). |
-| **3G / WCDMA fallback** *(modem temporarily stuck on 3G)* | **+10 to max. 60 seconds** | Forces configured radio mode (`5gnr,lte` or `lte`) and polls `get-radio-status` every 10s until LTE/5G reregisters, then enforces bands. |
+| **Gateway + modem reboot** *(e.g. power outage)* | **~15–45 seconds** *(after modem boot & UniFi DB ready)* | `on-boot.sh` polls port 22 every 10s (up to 10 min), then invokes `band-fix.sh` to self-heal the SSH key and enforce bands — automatically retrying every 15s on transient UniFi DB, `uiwwand`, or `modem busy` states. |
+| **Scheduled modem reboot** *(`reboot-modem.sh`)* | **~20–45 seconds** *(after modem boot)* | Self-heals SSH beforehand if needed, waits 60s for shutdown, polls port 22 every 10s (up to 14 min), pauses 10s for `uiwwand`, then runs `band-fix.sh` with up to 12 automatic 15s retries (~3 min; 5-min cron as fallback). |
+| **Manual / unplanned modem reboot** *(UniFi UI, crash, power cycle)* | **~10 seconds to max. 5 minutes** *(avg. ~2.5 min after modem boot)* | Caught on the next `*/5` cron tick; `band-fix.sh` self-heals the wiped SSH key, re-applies bands, and verifies after a 2s commit pause. |
+| **Silent controller reset** *(UniFi resets bands without reboot)* | **~5 seconds to max. 5 minutes** *(avg. ~2.5 min)* | Detected on the next `*/5` cron tick, corrected immediately, and verified after a 2s commit pause. |
+| **3G / WCDMA fallback** *(modem temporarily stuck on 3G)* | **+10 to max. 60 seconds** | Forces configured radio mode (`5gnr,lte` or `lte`) and polls `get-radio-status` every 10s until LTE/5G reregisters, then enforces and verifies bands. |
+| **UniFi OS firmware update** *(rootfs wiped, `/data/` intact)* | **Automatic on boot** *(with `/data/on_boot.d`)* or **~10–30 seconds** *(manual `on-boot.sh`)* | Restores cron jobs, recurring reboot schedules, CLI binary, and `sshpass` from `/data/`, then enforces bands. Without `/data/on_boot.d`, run `bash /data/u5gmax-bandfixer/on-boot.sh` once after the upgrade. |
 
 
 ---
@@ -187,7 +188,7 @@ Prefer skipping the menu? Every menu action can also be invoked directly from th
 
 ## Security & Hardening Notes
 
-- **Key-based SSH:** Normal operation uses a dedicated `ed25519` key pair (`chmod 600`) with `StrictHostKeyChecking=yes` and a local `known_hosts` file.
+- **Key-based SSH:** Normal operation uses a dedicated `ed25519` key pair (`chmod 600`) with `IdentitiesOnly=yes`, `StrictHostKeyChecking=yes`, and a local `known_hosts` file.
 - **Protected configuration:** All config updates are written atomically via `mktemp` inside a `chmod 700` temp directory, single-quoted against shell expansion, and locked to `chmod 600` (root-only). The SIM ICCID is cached separately in `iccid_cache.txt` rather than mutating `config` with `sed -i`.
 - **Verified self-healing:** Before ever sending the UniFi controller SSH password via `sshpass` (read from a temporary `chmod 600` file, never passed on the command line), `band-fix.sh` re-verifies the target IP directly against the local UniFi database.
 - **Strict input validation & log sanitization:** IP addresses (including octet range `0–255`), SSH usernames, band lists, and SIM ICCIDs are strictly validated before use; log messages strip CR/LF and non-printable characters to prevent log injection.
@@ -226,7 +227,7 @@ Or run the uninstaller directly:
 bash /data/u5gmax-bandfixer/uninstall.sh
 ```
 
-This removes the SSH key from the U5G-Max (best-effort), deletes both cron files (`/etc/cron.d/u5gmax-bandfixer` and `/etc/cron.d/u5gmax-bandfixer-reboot`), removes `/usr/local/sbin/u5gmax-bandfixer`, and deletes `/data/u5gmax-bandfixer/`.
+This removes the SSH key from the U5G-Max (best-effort), deletes both cron files (`/etc/cron.d/u5gmax-bandfixer` and `/etc/cron.d/u5gmax-bandfixer-reboot`), removes `/usr/local/sbin/u5gmax-bandfixer` (and `/data/on_boot.d/99-u5gmax-bandfixer.sh` if present), and deletes `/data/u5gmax-bandfixer/`.
 > [!CAUTION]
 > Active modem band settings remain in effect until the next modem reboot.
 

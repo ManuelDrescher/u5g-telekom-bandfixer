@@ -8,6 +8,7 @@ DATA_DIR="/data/u5gmax-bandfixer"
 CRON_FILE="/etc/cron.d/u5gmax-bandfixer"
 REBOOT_CRON_FILE="/etc/cron.d/u5gmax-bandfixer-reboot"
 CLI_DEST="/usr/local/sbin/u5gmax-bandfixer"
+ON_BOOT_HOOK="/data/on_boot.d/99-u5gmax-bandfixer.sh"
 SSH_KEY="$DATA_DIR/id_ed25519"
 KNOWN_HOSTS="$DATA_DIR/known_hosts"
 CONFIG="$DATA_DIR/config"
@@ -94,6 +95,10 @@ fi
 if [ -f "$CLI_DEST" ]; then
     rm -f -- "$CLI_DEST"
     echo "Removed CLI binary: $CLI_DEST"
+fi
+if [ -f "$ON_BOOT_HOOK" ]; then
+    rm -f -- "$ON_BOOT_HOOK"
+    echo "Removed on-boot hook: $ON_BOOT_HOOK"
 fi
 if [ -d "$DATA_DIR" ]; then
     rm -rf -- "${DATA_DIR:?}"
