@@ -44,7 +44,7 @@ If your carrier shuts down 4G/5G DSS on a frequency and migrates it to a dedicat
 
 ### Requirements
 - **UCG/UDM** with root SSH access (`python3` & `curl` preinstalled; `sshpass` is installed automatically if missing)
-- **UniFi U5G-Max** (`UMBBE*`) adopted in UniFi Network (PostgreSQL)
+- **UniFi U5G-Max** (`UMBBE*`) adopted in UniFi Network
 - **Device SSH enabled** in UniFi Network: **Settings → Updates → Application "Network" → Device Updates → Device SSH Authentication**
 
 ### One-Line Install
