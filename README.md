@@ -74,7 +74,7 @@ All prompts read from `/dev/tty`, so the Interactive Band Builder works cleanly 
 </details>
 
 > [!NOTE]
-> After the initial installation and first application of your band settings, the UniFi OS web UI may be briefly unresponsive for a few seconds. It also takes a moment for the U5G-Max to switch over to the selected bands.Don`t worry!
+> After the initial installation and first application of your band settings, the UniFi OS web UI may be briefly unresponsive for a few seconds. It also takes a moment for the U5G-Max to switch over to the selected bands. **Don`t worry!**
 
 ---
 
