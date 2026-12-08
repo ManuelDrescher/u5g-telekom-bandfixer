@@ -164,7 +164,7 @@ How quickly bands are re-applied once the hardware is back online. **Please keep
 
 ### Uninstall
 
-Run `u5gmax-bandfixer uninstall` (or `bash /data/u5gmax-bandfixer/uninstall.sh`) to remove the SSH key from the U5G-Max (best-effort), cron job, CLI binary, optional `on_boot.d` hook, `/run/u5gmax-bandfixer`, and `/data/u5gmax-bandfixer/`.  
+Run `u5gmax-bandfixer uninstall` (or `bash /data/u5gmax-bandfixer/uninstall.sh`) to remove the SSH key from the U5G-Max (best-effort), cron job, CLI binary, `/run/u5gmax-bandfixer`, and `/data/u5gmax-bandfixer/`.  
 *(Active modem band settings remain in effect until the next modem reboot.)*
 
 ---
