@@ -4,18 +4,14 @@
 >
 > I actively use `u5gmax-bandfixer` myself, so if any issues arise after an update, I have a strong personal interest in fixing them quickly.
 <p align="center"><img src="assets/menu.png" alt="u5gmax-bandfixer interactive menu" width="400"></p>
-<table>
-  <tr>
-    <td align="center" width="50%">
-      <img src="assets/n28_lock.png" alt="4G/LTE with 5G n28" width="100%"><br>
-      <sub><b>4G/LTE with 5G n28 (even though n1 is available, U5G stays stuck on n28)</b></sub>
-    </td>
-    <td align="center" width="50%">
-      <img src="assets/n1_lock.png" alt="4G/LTE with 5G n1" width="100%"><br>
-      <sub><b>4G/LTE, U5G forced to 5G n1</b></sub>
-    </td>
-  </tr>
-</table>
+<p align="center">
+  <img src="assets/n28_lock.png" alt="4G/LTE with 5G n28"><br>
+  <sub><b>4G/LTE with 5G n28 (even though n1 is available, U5G stays stuck on n28)</b></sub>
+</p>
+<p align="center">
+  <img src="assets/n1_lock.png" alt="4G/LTE with 5G n1"><br>
+  <sub><b>4G/LTE, U5G forced to 5G n1</b></sub>
+</p>
 
 # u5gmax-bandfixer
 
