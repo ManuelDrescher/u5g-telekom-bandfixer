@@ -99,7 +99,7 @@ Or invoke any action directly via CLI:
 | `u5gmax-bandfixer uninstall` | `9)` | Confirm and completely remove `u5gmax-bandfixer`. |
 
 > [!TIP]
-> **Choosing the right bands:** Check which bands your local tower actually provides first (e.g. via [CellMapper](https://www.cellmapper.net/)). Some trial and error may be needed — for example, disabling unused bands like `n78` in addition to `n28` can help the U5G-Max negotiate better carrier aggregation. If a combination drops connectivity, simply change it back via `u5gmax-bandfixer bands`.
+> **Choosing the right bands:** Check which bands your local tower actually provides first (e.g. via [CellMapper](https://www.cellmapper.net/)). Some trial and error may be needed — for example, if your tower only provides `n28` and `n1` on 5G (no `n78`), explicitly disabling the unavailable `n78` band via the **Interactive Band Builder** in addition to `n28` can still help the U5G-Max negotiate better carrier aggregation. Note that I am not a senior cellular engineer and have no insight into the modem's internal logic when bands are changed manually.
 
 ---
 
