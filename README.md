@@ -117,7 +117,7 @@ Or invoke any action directly via CLI:
 
 </details>
 
-How quickly bands are re-applied once the hardware is back online. **Please keep in mind that the U5G-Max modem itself takes ~2–5 minutes to fully boot and initialize before SSH becomes reachable** — don't worry if your band settings aren't applied immediately right after a reboot:
+How quickly bands are re-applied once the hardware is back online. **Please keep in mind that the U5G-Max modem itself takes ~2–5 minutes to fully boot and initialize before SSH becomes reachable**:
 
 | Scenario | Time Until Re-Applied | How It Works |
 | :--- | :--- | :--- |
