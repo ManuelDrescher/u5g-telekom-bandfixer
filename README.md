@@ -22,7 +22,7 @@ Works natively with UniFi Network (**PostgreSQL**).
 
 ## Why This Exists
 
-On many 5G networks, 700 MHz (**n28**) penetrates walls better than higher-capacity mid-band frequencies, so the U5G-Max often locks onto **n28** and stays stuck there — even when faster 5G bands (**n78**, **n1**) are available. Depending on your location, full 4G/LTE carrier aggregation (combining multiple bands such as **B1/B3/B7/B8/B20/B32**) can also deliver significantly more bandwidth than staying stuck on a slower low-band 5G frequency like **n28**.
+On many 5G networks, 700 MHz (**`n28`**) penetrates walls better than higher-capacity mid-band frequencies, so the U5G-Max often locks onto **`n28`** and stays stuck there — even when faster 5G bands (**`n78`**, **`n1`**) are available. Depending on your location, full 4G/LTE carrier aggregation (combining multiple bands such as **`B1/B3/B7/B8/B20/B32`**) can also deliver significantly more bandwidth than staying stuck on a slower low-band 5G frequency like **`n28`**.
 
 Manual `uiwwand-ctl` changes don't stick because:
 - **No UniFi UI support:** UniFi Network does not expose cellular band locking.
