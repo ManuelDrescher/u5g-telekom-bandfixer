@@ -27,8 +27,6 @@ LAST_IP_FILE="$DATA_DIR/last_ip.txt"
 ICCID_CACHE_FILE="$DATA_DIR/iccid_cache.txt"
 CRON_FILE="/etc/cron.d/u5gmax-bandfixer"
 # shellcheck disable=SC2034
-REBOOT_CRON_FILE="/etc/cron.d/u5gmax-bandfixer-reboot"
-# shellcheck disable=SC2034
 CLI_DEST="/usr/local/sbin/u5gmax-bandfixer"
 # shellcheck disable=SC2034
 ON_BOOT_HOOK="/data/on_boot.d/99-u5gmax-bandfixer.sh"
@@ -100,14 +98,6 @@ validate_ssh_user() {
 
 validate_iccid() {
     [[ "${1:-}" =~ ^[0-9]{18,20}$ ]]
-}
-
-validate_reboot_time() {
-    [[ "${1:-}" =~ ^([01][0-9]|2[0-3]):[0-5][0-9]$ ]]
-}
-
-validate_reboot_days() {
-    [[ "${1:-}" =~ ^[0-6](,[0-6])*$ ]]
 }
 
 # Normalize, deduplicate, and sort a comma-separated list of band numbers (e.g. "3, 1, 3" -> "1,3").
@@ -262,22 +252,6 @@ config_set_kv() {
         grep -v "^${key}=" "$CONFIG" > "$tmpf" || true
     fi
     printf '%s=%s\n' "$key" "$(shell_quote "$val")" >> "$tmpf"
-    chmod 600 "$tmpf"
-    mv "$tmpf" "$CONFIG"
-    chmod 600 "$CONFIG"
-    lib_unregister_tmp "$tmpf"
-}
-
-config_del_prefix() {
-    local prefix="$1"
-    [[ "$prefix" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] || return 1
-    [ -f "$CONFIG" ] || return 0
-    ensure_tmp_dir
-    local tmpf
-    tmpf=$(mktemp "$TMP_DIR/.cfg-XXXXXX")
-    lib_register_tmp "$tmpf"
-    chmod 600 "$tmpf"
-    grep -v "^${prefix}" "$CONFIG" > "$tmpf" || true
     chmod 600 "$tmpf"
     mv "$tmpf" "$CONFIG"
     chmod 600 "$CONFIG"

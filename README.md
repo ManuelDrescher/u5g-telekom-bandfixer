@@ -87,16 +87,15 @@ Or invoke any action directly via CLI:
 
 | Command | Menu | Description |
 | :--- | :--- | :--- |
-| `u5gmax-bandfixer` | **Menu** | Open the interactive dashboard (live serving band, signal quality, DB, cron & reboot status). |
+| `u5gmax-bandfixer` | **Menu** | Open the interactive dashboard (live serving band, signal quality, DB & cron status). |
 | `u5gmax-bandfixer check` | `1)` | Run `band-fix.sh` immediately to check and enforce configured bands. |
 | `u5gmax-bandfixer status` | `2)` | Query live radio mode and 4G/LTE / 5G SA / 5G NSA compliance, with option to fix immediately. |
 | `u5gmax-bandfixer bands` | `3)` | Launch the **Interactive Band Builder** (toggle `B1/B3/B7/B8/B20/B32`, `n1/n28/n78`, custom `b<num>`/`n<num>`, pure 4G-only, or separate 5G SA/NSA lists). |
 | `u5gmax-bandfixer logs` | `4)` | Show the last 50 lines of `band-fix.log` with live `tail -f` option. |
 | `u5gmax-bandfixer reinstall-key` | `5)` | Refresh UniFi SSH credentials from DB, rescan host key, and reinstall the public key. |
-| `u5gmax-bandfixer reboot-schedule` | `6)` | Schedule, edit, or cancel a one-time, daily, or weekly modem reboot (gateway local timezone). |
-| `u5gmax-bandfixer diag` | `7)` | Run diagnostics (bands, database, modem model/IP, Device SSH state, `config` mode, SSH test). |
-| `u5gmax-bandfixer update` | `8)` | Download verified updates from GitHub and migrate cron schedules automatically. |
-| `u5gmax-bandfixer uninstall` | `9)` | Confirm and completely remove `u5gmax-bandfixer`. |
+| `u5gmax-bandfixer diag` | `6)` | Run diagnostics (bands, database, modem model/IP, Device SSH state, `config` mode, SSH test). |
+| `u5gmax-bandfixer update` | `7)` | Download verified updates from GitHub and migrate cron schedules automatically. |
+| `u5gmax-bandfixer uninstall` | `8)` | Confirm and completely remove `u5gmax-bandfixer`. |
 
 > [!TIP]
 > **Choosing the right bands:** Check which bands your local tower actually provides first (e.g. via [CellMapper](https://www.cellmapper.net/)). Some trial and error may be needed — for example, if your tower only provides `n28` and `n1` on 5G (no `n78`), explicitly disabling the unavailable `n78` band via the **Interactive Band Builder** in addition to `n28` can still help the U5G-Max negotiate better carrier aggregation. Note that I am not a senior cellular engineer and have no insight into the modem's internal logic when bands are changed manually.
@@ -108,7 +107,6 @@ Or invoke any action directly via CLI:
 - **2-minute enforcement (`band-fix.sh`):** Checks live SIM ICCID & `get-radio-pref` every 2 minutes (`*/2`), applies `set-radio-pref` only on mismatch, and verifies the commit.
 - **3G/WCDMA fallback recovery:** Detects when the modem gets stuck on `WCDMA`, forces the configured radio mode (`5gnr,lte` or `lte`), and polls up to 60 s for reregistration.
 - **Automatic SSH self-healing:** Detects wiped `tmpfs` keys, changed modem IPs, or rotated UniFi SSH credentials, re-verifies the IP against the local UniFi DB, and reinstalls the key automatically.
-- **Scheduled modem reboots (`reboot-modem.sh`):** One-time, daily, or weekly reboots with automatic post-reboot polling and immediate band re-enforcement.
 - **Cron-safe & lightweight:** Kernel `flock` locks, hard `SIGKILL` timeouts, RAM-backed ephemeral scratch files (`/run/u5gmax-bandfixer`), and 512 KB log rotation.
 
 How quickly bands are re-applied once the hardware is back online. **Please keep in mind that the U5G-Max modem itself takes ~2–5 minutes to fully boot and initialize before SSH becomes reachable** — don't worry if your band settings aren't applied immediately right after a reboot:
@@ -117,7 +115,6 @@ How quickly bands are re-applied once the hardware is back online. **Please keep
 | :--- | :--- | :--- |
 | **Gateway reboot only** *(modem stays online)* | **~5–15 seconds** | `on-boot.sh` uses the cached IP immediately and runs `band-fix.sh` without waiting for the UniFi DB. |
 | **Gateway + modem reboot** *(e.g. power outage)* | **~15–45 seconds** *(after modem & DB boot)* | `on-boot.sh` polls port 22 every 10 s (up to 10 min) and retries `band-fix.sh` every 15 s until ready. |
-| **Scheduled modem reboot** *(`reboot-modem.sh`)* | **~20–45 seconds** *(after modem boot)* | Self-heals SSH beforehand, waits 60 s, polls port 22 (up to 14 min), then retries `band-fix.sh` up to 12× (~3 min; `*/2` cron as fallback). |
 | **Manual / unplanned modem reboot** *(UI, crash, power cycle)* | **~10 s to max. 2 min** *(avg. ~1 min after boot)* | Next `*/2` cron tick self-heals the wiped SSH key, re-applies bands, and verifies. |
 | **Silent controller reset / Network app update** | **~5 s to max. 2 min** *(avg. ~1 min)* | App updates leave cron & `sshpass` intact; next `*/2` tick restores bands automatically. |
 | **U5G-Max modem firmware update** | **~10 s to max. 2 min** *(avg. ~1 min after boot)* | **Fully automatic.** Next `*/2` tick self-heals the wiped SSH key and restores bands. |
@@ -158,7 +155,7 @@ How quickly bands are re-applied once the hardware is back online. **Please keep
 
 ### Uninstall
 
-Run `u5gmax-bandfixer uninstall` (or `bash /data/u5gmax-bandfixer/uninstall.sh`) to remove the SSH key from the U5G-Max (best-effort), cron files, CLI binary, optional `on_boot.d` hook, `/run/u5gmax-bandfixer`, and `/data/u5gmax-bandfixer/`.  
+Run `u5gmax-bandfixer uninstall` (or `bash /data/u5gmax-bandfixer/uninstall.sh`) to remove the SSH key from the U5G-Max (best-effort), cron job, CLI binary, optional `on_boot.d` hook, `/run/u5gmax-bandfixer`, and `/data/u5gmax-bandfixer/`.  
 *(Active modem band settings remain in effect until the next modem reboot.)*
 
 ---

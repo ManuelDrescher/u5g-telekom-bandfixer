@@ -81,33 +81,6 @@ fi
 # Maintain optional persistent boot hook if /data/on_boot.d exists
 ensure_on_boot_hook
 
-# Restore recurring reboot cron job (daily / weekly) if wiped by a firmware update
-if [ ! -f "$REBOOT_CRON_FILE" ] && [ -n "${REBOOT_TIME:-}" ] && [ -n "${REBOOT_SCHEDULE:-}" ]; then
-    if validate_reboot_time "$REBOOT_TIME"; then
-        _h=$(printf '%s' "$REBOOT_TIME" | cut -d: -f1)
-        _m=$(printf '%s' "$REBOOT_TIME" | cut -d: -f2)
-        _tz=$(date +%Z | tr -d '[:space:]')
-        [ -n "$_tz" ] || _tz=$(date +%z)
-        if [ "$REBOOT_SCHEDULE" = "daily" ]; then
-            write_cron_atomic "$REBOOT_CRON_FILE" << EOF
-SHELL=/bin/bash
-PATH=/usr/local/sbin:/usr/local/bin:/sbin:/bin:/usr/sbin:/usr/bin
-${_m} ${_h} * * * root ${DATA_DIR}/reboot-modem.sh >> ${LOG_FILE} 2>&1
-EOF
-            log "Reboot schedule restored: daily $REBOOT_TIME ($_tz)"
-        elif [ "$REBOOT_SCHEDULE" = "weekly" ] && validate_reboot_days "${REBOOT_DAYS:-}"; then
-            write_cron_atomic "$REBOOT_CRON_FILE" << EOF
-SHELL=/bin/bash
-PATH=/usr/local/sbin:/usr/local/bin:/sbin:/bin:/usr/sbin:/usr/bin
-${_m} ${_h} * * ${REBOOT_DAYS} root ${DATA_DIR}/reboot-modem.sh >> ${LOG_FILE} 2>&1
-EOF
-            log "Reboot schedule restored: weekly ($REBOOT_DAYS) $REBOOT_TIME ($_tz)"
-        fi
-    else
-        log "WARNING: Invalid REBOOT_TIME in config — skipping reboot cron restore"
-    fi
-fi
-
 # Restore CLI binary from /data/ (or GitHub fallback with syntax validation)
 CLI_SRC="$DATA_DIR/u5gmax-bandfixer.sh"
 if [ ! -f "$CLI_DEST" ]; then

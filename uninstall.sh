@@ -7,7 +7,6 @@ APP_NAME="u5gmax-bandfixer"
 DATA_DIR="/data/u5gmax-bandfixer"
 RUN_TMP_DIR="/run/${APP_NAME}"
 CRON_FILE="/etc/cron.d/u5gmax-bandfixer"
-REBOOT_CRON_FILE="/etc/cron.d/u5gmax-bandfixer-reboot"
 CLI_DEST="/usr/local/sbin/u5gmax-bandfixer"
 ON_BOOT_HOOK="/data/on_boot.d/99-u5gmax-bandfixer.sh"
 SSH_KEY="$DATA_DIR/id_ed25519"
@@ -88,10 +87,6 @@ fi
 if [ -f "$CRON_FILE" ]; then
     rm -f -- "$CRON_FILE"
     echo "Removed cron job: $CRON_FILE"
-fi
-if [ -f "$REBOOT_CRON_FILE" ]; then
-    rm -f -- "$REBOOT_CRON_FILE"
-    echo "Removed reboot cron job: $REBOOT_CRON_FILE"
 fi
 if [ -f "$CLI_DEST" ]; then
     rm -f -- "$CLI_DEST"

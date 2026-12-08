@@ -210,26 +210,6 @@ main() {
     validate_iccid "$ICCID" || die "Unexpected ICCID format: '$ICCID'"
     ok "ICCID: $ICCID"
 
-    # --- Preserve existing reboot schedule on re-install ---
-    local _prev_rtime="" _prev_rsched="" _prev_rdays=""
-    if [ -f "$CONFIG" ]; then
-        _prev_rtime=$(
-            # shellcheck source=/dev/null
-            source "$CONFIG" 2>/dev/null || true
-            printf '%s' "${REBOOT_TIME:-}"
-        )
-        _prev_rsched=$(
-            # shellcheck source=/dev/null
-            source "$CONFIG" 2>/dev/null || true
-            printf '%s' "${REBOOT_SCHEDULE:-}"
-        )
-        _prev_rdays=$(
-            # shellcheck source=/dev/null
-            source "$CONFIG" 2>/dev/null || true
-            printf '%s' "${REBOOT_DAYS:-}"
-        )
-    fi
-
     # --- Write config atomically (single-quoted, chmod 600) ---
     msg "Writing configuration..."
     config_write_atomic "$CONFIG" < <(
@@ -244,13 +224,6 @@ main() {
         printf 'CUSTOM_LTE=%s\n' "$(shell_quote "$CUSTOM_LTE")"
         printf 'CUSTOM_NR5G_SA=%s\n' "$(shell_quote "$CUSTOM_NR5G_SA")"
         printf 'CUSTOM_NR5G_NSA=%s\n' "$(shell_quote "$CUSTOM_NR5G_NSA")"
-        if [ -n "$_prev_rtime" ] && [ -n "$_prev_rsched" ] && validate_reboot_time "$_prev_rtime"; then
-            printf 'REBOOT_TIME=%s\n' "$(shell_quote "$_prev_rtime")"
-            printf 'REBOOT_SCHEDULE=%s\n' "$(shell_quote "$_prev_rsched")"
-            if [ "$_prev_rsched" = "weekly" ] && validate_reboot_days "$_prev_rdays"; then
-                printf 'REBOOT_DAYS=%s\n' "$(shell_quote "$_prev_rdays")"
-            fi
-        fi
     )
 
     config_write_atomic "$ICCID_CACHE_FILE" <<< "$ICCID"
@@ -260,7 +233,7 @@ main() {
     # --- Install scripts to /data/ and CLI to /usr/local/sbin/ (staged atomically) ---
     msg "Installing scripts..."
     local _f _cp_tmp _pkg_stage _cli_dir
-    local -a _scripts=(lib.sh band-fix.sh on-boot.sh reboot-modem.sh uninstall.sh u5gmax-bandfixer.sh)
+    local -a _scripts=(lib.sh band-fix.sh on-boot.sh uninstall.sh u5gmax-bandfixer.sh)
     _pkg_stage=$(mktemp -d "$TMP_DIR/.pkg-XXXXXX")
     lib_register_tmp "$_pkg_stage"
 

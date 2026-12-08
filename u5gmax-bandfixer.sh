@@ -105,69 +105,6 @@ cron_status() {
     fi
 }
 
-_parse_weekdays() {
-    local _norm _tok
-    local -a _toks=()
-    local _mon=0 _tue=0 _wed=0 _thu=0 _fri=0 _sat=0 _sun=0
-    _norm=$(printf '%s' "$1" | tr -d '[:space:]')
-    IFS=',' read -ra _toks <<< "$_norm"
-    for _tok in "${_toks[@]}"; do
-        case "$_tok" in
-            1) _mon=1 ;; 2) _tue=1 ;; 3) _wed=1 ;; 4) _thu=1 ;;
-            5) _fri=1 ;; 6) _sat=1 ;; 7) _sun=1 ;; "") ;;
-            *) return 1 ;;
-        esac
-    done
-    local _out=""
-    [ "$_mon" = 1 ] && _out="${_out:+$_out,}1"
-    [ "$_tue" = 1 ] && _out="${_out:+$_out,}2"
-    [ "$_wed" = 1 ] && _out="${_out:+$_out,}3"
-    [ "$_thu" = 1 ] && _out="${_out:+$_out,}4"
-    [ "$_fri" = 1 ] && _out="${_out:+$_out,}5"
-    [ "$_sat" = 1 ] && _out="${_out:+$_out,}6"
-    [ "$_sun" = 1 ] && _out="${_out:+$_out,}0"
-    [ -n "$_out" ] || return 1
-    printf '%s' "$_out"
-}
-
-_weekday_label() {
-    local _tok
-    local -a _toks=()
-    local _mon=0 _tue=0 _wed=0 _thu=0 _fri=0 _sat=0 _sun=0
-    IFS=',' read -ra _toks <<< "${1:-}"
-    for _tok in "${_toks[@]}"; do
-        case "$_tok" in
-            1) _mon=1 ;; 2) _tue=1 ;; 3) _wed=1 ;; 4) _thu=1 ;;
-            5) _fri=1 ;; 6) _sat=1 ;; 0) _sun=1 ;;
-            *) ;;
-        esac
-    done
-    local _out=""
-    [ "$_mon" = 1 ] && _out="${_out:+$_out,}Mon"
-    [ "$_tue" = 1 ] && _out="${_out:+$_out,}Tue"
-    [ "$_wed" = 1 ] && _out="${_out:+$_out,}Wed"
-    [ "$_thu" = 1 ] && _out="${_out:+$_out,}Thu"
-    [ "$_fri" = 1 ] && _out="${_out:+$_out,}Fri"
-    [ "$_sat" = 1 ] && _out="${_out:+$_out,}Sat"
-    [ "$_sun" = 1 ] && _out="${_out:+$_out,}Sun"
-    printf '%s' "$_out"
-}
-
-get_reboot_status() {
-    if [ -f "$CONFIG" ]; then
-        # shellcheck source=/dev/null
-        source "$CONFIG" 2>/dev/null || true
-    fi
-    local _rtime="${REBOOT_TIME:-}" _rsched="${REBOOT_SCHEDULE:-}"
-    if [ -z "$_rtime" ] || [ ! -f "$REBOOT_CRON_FILE" ]; then
-        printf "not scheduled"
-    elif [ "$_rsched" = "weekly" ]; then
-        printf '%b⚠ weekly %s %s (%s)%b' "$Y" "$(_weekday_label "${REBOOT_DAYS:-}")" "$_rtime" "$(date +%Z)" "$NC"
-    else
-        printf '%b⚠ %s %s (%s)%b' "$Y" "$_rsched" "$_rtime" "$(date +%Z)" "$NC"
-    fi
-}
-
 # --- Live serving band & signal summary ---
 SIGNAL_SUMMARY="—"
 SIGNAL_OK=0
@@ -256,13 +193,12 @@ maybe_refresh_signal() {
 }
 
 print_header() {
-    local u5g_ip cron last_run result reboot_status db_lbl
+    local u5g_ip cron last_run result db_lbl
     u5g_ip=$(get_ip)
     [ -n "$u5g_ip" ] || u5g_ip="${R}offline${NC}"
     cron=$(cron_status)
     last_run=$(get_last_run)
     result=$(get_last_result)
-    reboot_status=$(get_reboot_status)
     db_lbl=$(db_label)
 
     clear
@@ -283,7 +219,6 @@ print_header() {
     else
         printf '  %bSignal/Band:%b  %b\n' "$W" "$NC" "$SIGNAL_SUMMARY"
     fi
-    printf '  %bReboot:%b       %s\n' "$W" "$NC" "$reboot_status"
     printf '%b' "$C"
     printf '╠════════════════════════════════════════════════════╣\n'
     printf '%b' "$NC"
@@ -295,10 +230,9 @@ print_menu() {
     printf '  %b3)%b Configure bands (Interactive Band Builder)\n' "$W" "$NC"
     printf '  %b4)%b Show logs\n' "$W" "$NC"
     printf '  %b5)%b Reinstall SSH key on U5G-Max\n' "$W" "$NC"
-    printf '  %b6)%b Schedule modem reboot (once / daily / weekly)\n' "$W" "$NC"
-    printf '  %b7)%b System diagnostics (DB, SSH, permissions)\n' "$W" "$NC"
-    printf '  %b8)%b Update scripts from GitHub\n' "$W" "$NC"
-    printf '  %b9)%b Uninstall\n' "$W" "$NC"
+    printf '  %b6)%b System diagnostics (DB, SSH, permissions)\n' "$W" "$NC"
+    printf '  %b7)%b Update scripts from GitHub\n' "$W" "$NC"
+    printf '  %b8)%b Uninstall\n' "$W" "$NC"
     printf '  %b0)%b Exit\n' "$W" "$NC"
     printf '%b' "$C"
     printf '╚════════════════════════════════════════════════════╝\n'
@@ -523,126 +457,6 @@ action_reinstall_key() {
     pause
 }
 
-action_schedule_reboot() {
-    load_config
-    local _rtime="" _rsched="" _rdays="" _sub="" _tz
-    _tz=$(date +%Z)
-
-    if [ -n "${REBOOT_TIME:-}" ] && [ -f "$REBOOT_CRON_FILE" ]; then
-        if [ "${REBOOT_SCHEDULE:-}" = "weekly" ]; then
-            printf "\nCurrently scheduled: weekly %s %s (%s)\n\n" "$(_weekday_label "${REBOOT_DAYS:-}")" "$REBOOT_TIME" "$_tz"
-        else
-            printf "\nCurrently scheduled: %s %s (%s)\n\n" "${REBOOT_SCHEDULE:-unknown}" "$REBOOT_TIME" "$_tz"
-        fi
-        printf "  1) Cancel scheduled reboot\n"
-        printf "  2) Change time\n"
-        printf "  3) Change schedule type\n"
-        printf "  0) Back\n\n"
-        read_tty _sub "  Choose: " || return
-        case "$_sub" in
-            1)
-                rm -f "$REBOOT_CRON_FILE"
-                config_del_prefix "REBOOT_"
-                printf '\n%b✓ Scheduled reboot cancelled.%b\n' "$G" "$NC"
-                pause; return ;;
-            2)
-                _rsched="${REBOOT_SCHEDULE:-once}"
-                _rdays="${REBOOT_DAYS:-}" ;;
-            3)
-                _rtime="$REBOOT_TIME" ;;
-            0) return ;;
-            *) printf '\n%bInvalid choice.%b\n' "$R" "$NC"; pause; return ;;
-        esac
-    fi
-
-    if [ "${_sub:-}" != "2" ]; then
-        printf "\n  Schedule type:\n"
-        printf "  1) Once   — reboot one time, then remove schedule\n"
-        printf "  2) Daily  — reboot every 24h at this time\n"
-        printf "  3) Weekly — reboot on selected day(s) every week\n"
-        printf "  0) Cancel\n\n"
-        local _tchoice=""
-        read_tty _tchoice "  Choose: " || return
-        case "$_tchoice" in
-            1) _rsched="once" ;;
-            2) _rsched="daily" ;;
-            3) _rsched="weekly" ;;
-            0) return ;;
-            *) printf '\n%bInvalid choice.%b\n' "$R" "$NC"; pause; return ;;
-        esac
-    fi
-
-    if [ "$_rsched" = "weekly" ] && { [ "${_sub:-}" != "2" ] || ! validate_reboot_days "$_rdays"; }; then
-        printf "\n  Select day(s), comma-separated (e.g. 7 or 1,4):\n"
-        printf "    1) Monday   2) Tuesday  3) Wednesday  4) Thursday\n"
-        printf "    5) Friday   6) Saturday 7) Sunday\n\n"
-        local _dinput=""
-        read_tty _dinput "  Days: " || return
-        if ! _rdays=$(_parse_weekdays "$_dinput"); then
-            printf '\n%bInvalid day selection (use numbers 1-7, comma-separated).%b\n' "$R" "$NC"
-            pause; return
-        fi
-    elif [ "$_rsched" != "weekly" ]; then
-        _rdays=""
-    fi
-
-    if [ -z "$_rtime" ]; then
-        printf "\n  Current system time: %s\n" "$(date '+%H:%M %Z')"
-        read_tty _rtime "  Reboot time (HH:MM, $_tz): " || return
-        case "$_rtime" in
-            [0-9]:*) _rtime="0$_rtime" ;;
-            *) ;;
-        esac
-        if ! validate_reboot_time "$_rtime"; then
-            printf '\n%bInvalid time format (use HH:MM, e.g. 04:00).%b\n' "$R" "$NC"
-            pause; return
-        fi
-    fi
-
-    local _h _m
-    _h=$(printf '%s' "$_rtime" | cut -d: -f1)
-    _m=$(printf '%s' "$_rtime" | cut -d: -f2)
-
-    config_del_prefix "REBOOT_"
-    config_set_kv "REBOOT_TIME" "$_rtime"
-    config_set_kv "REBOOT_SCHEDULE" "$_rsched"
-    [ "$_rsched" = "weekly" ] && config_set_kv "REBOOT_DAYS" "$_rdays"
-
-    if [ "$_rsched" = "once" ]; then
-        local _now_hm _req_hm _d _mo _lbl
-        _now_hm=$(date +%H%M)
-        _req_hm=$(printf '%s' "$_rtime" | tr -d :)
-        if [ "$((10#$_req_hm))" -gt "$((10#$_now_hm))" ]; then
-            read -r _d _mo <<< "$(date '+%d %m')"
-            _lbl="today"
-        else
-            read -r _d _mo <<< "$(date -d '+1 day' '+%d %m')"
-            _lbl="tomorrow"
-        fi
-        write_cron_atomic "$REBOOT_CRON_FILE" << EOF
-SHELL=/bin/bash
-PATH=/usr/local/sbin:/usr/local/bin:/sbin:/bin:/usr/sbin:/usr/bin
-${_m} ${_h} ${_d} ${_mo} * root ${DATA_DIR}/reboot-modem.sh >> ${LOG_FILE} 2>&1
-EOF
-        printf '\n%b✓ Reboot scheduled: %s %s (%s) — once%b\n' "$G" "$_lbl" "$_rtime" "$_tz" "$NC"
-    elif [ "$_rsched" = "weekly" ]; then
-        write_cron_atomic "$REBOOT_CRON_FILE" << EOF
-SHELL=/bin/bash
-PATH=/usr/local/sbin:/usr/local/bin:/sbin:/bin:/usr/sbin:/usr/bin
-${_m} ${_h} * * ${_rdays} root ${DATA_DIR}/reboot-modem.sh >> ${LOG_FILE} 2>&1
-EOF
-        printf '\n%b✓ Reboot scheduled: weekly %s %s (%s)%b\n' "$G" "$(_weekday_label "$_rdays")" "$_rtime" "$_tz" "$NC"
-    else
-        write_cron_atomic "$REBOOT_CRON_FILE" << EOF
-SHELL=/bin/bash
-PATH=/usr/local/sbin:/usr/local/bin:/sbin:/bin:/usr/sbin:/usr/bin
-${_m} ${_h} * * * root ${DATA_DIR}/reboot-modem.sh >> ${LOG_FILE} 2>&1
-EOF
-        printf '\n%b✓ Reboot scheduled: daily %s (%s)%b\n' "$G" "$_rtime" "$_tz" "$NC"
-    fi
-    pause
-}
-
 action_diagnostics() {
     printf '\n%b=== System Diagnostics ===%b\n\n' "$Y" "$NC"
     _PG_READY=0
@@ -686,7 +500,7 @@ action_update() {
     lib_register_tmp "$_stage"
 
     local _ok=0 _fail=0 _f
-    local -a _files=(lib.sh band-fix.sh on-boot.sh reboot-modem.sh uninstall.sh u5gmax-bandfixer.sh)
+    local -a _files=(lib.sh band-fix.sh on-boot.sh uninstall.sh u5gmax-bandfixer.sh)
     for _f in "${_files[@]}"; do
         if download_verified_script "${REPO_RAW_BASE}/${_f}" "${_stage}/${_f}" 755; then
             printf '  %b✓%b %s (verified)\n' "$G" "$NC" "$_f"
@@ -759,12 +573,11 @@ if [ $# -gt 0 ]; then
         bands|profile)   action_configure_bands ;;
         logs)            action_show_logs ;;
         reinstall-key)   action_reinstall_key ;;
-        reboot-schedule) action_schedule_reboot ;;
         diag)            action_diagnostics ;;
         update)          action_update ;;
         uninstall)       action_uninstall ;;
         *)
-            printf "Usage: %s [check|status|bands|logs|reinstall-key|reboot-schedule|diag|update|uninstall]\n" "$APP_NAME"
+            printf "Usage: %s [check|status|bands|logs|reinstall-key|diag|update|uninstall]\n" "$APP_NAME"
             printf "       %s  (interactive menu)\n" "$APP_NAME"
             exit 1
             ;;
@@ -791,10 +604,9 @@ while true; do
         3) action_configure_bands; refresh_signal_summary ;;
         4) action_show_logs ;;
         5) action_reinstall_key; refresh_signal_summary ;;
-        6) action_schedule_reboot; refresh_signal_summary ;;
-        7) action_diagnostics ;;
-        8) action_update ;;
-        9) action_uninstall ;;
+        6) action_diagnostics ;;
+        7) action_update ;;
+        8) action_uninstall ;;
         0) clear; exit 0 ;;
         *) printf '\n%bInvalid choice.%b\n' "$R" "$NC"; sleep 1 ;;
     esac
