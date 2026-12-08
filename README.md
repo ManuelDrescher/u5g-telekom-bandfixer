@@ -1,8 +1,6 @@
 > [!IMPORTANT]
-> 
 > In the very near future, I will discontinue all legacy support. Only the latest versions of UniFi OS, the Network Application, and the U5G Max firmware will be supported.
 > Ubiquiti occasionally changes things (for example, the switch from MongoDB to PostgreSQL). And I neither can nor want to have to deal with a multitude of different ways of functioning.
-> 
 <p align="center"><img src="assets/menu.png" alt="u5gmax-bandfixer interactive menu" width="400"></p>
 <table>
   <tr>
