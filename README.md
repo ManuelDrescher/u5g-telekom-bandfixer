@@ -1,3 +1,7 @@
+> [!IMPORTANT]
+> 
+> In the very near future, I will discontinue all legacy support. Only the latest versions of UniFi OS, the Network Application, and the U5G Max firmware will be supported.
+> 
 <p align="center"><img src="assets/menu.png" alt="u5gmax-bandfixer interactive menu" width="400"></p>
 <table>
   <tr>
