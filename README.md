@@ -107,10 +107,15 @@ Or invoke any action directly via CLI:
 
 ## Features & Recovery Timings
 
+<details>
+<summary><b>Details</b></summary>
+
 - **2-minute enforcement (`band-fix.sh`):** Checks live SIM ICCID & `get-radio-pref` every 2 minutes (`*/2`), applies `set-radio-pref` only on mismatch, and verifies the commit.
 - **3G/WCDMA fallback recovery:** Detects when the modem gets stuck on `WCDMA`, forces the configured radio mode (`5gnr,lte` or `lte`), and polls up to 60 s for reregistration.
 - **Automatic SSH self-healing:** Detects wiped `tmpfs` keys, changed modem IPs, or rotated UniFi SSH credentials, re-verifies the IP against the local UniFi DB, and reinstalls the key automatically.
 - **Cron-safe & lightweight:** Kernel `flock` locks, hard `SIGKILL` timeouts, RAM-backed ephemeral scratch files (`/run/u5gmax-bandfixer`), and 512 KB log rotation.
+
+</details>
 
 How quickly bands are re-applied once the hardware is back online. **Please keep in mind that the U5G-Max modem itself takes ~2–5 minutes to fully boot and initialize before SSH becomes reachable** — don't worry if your band settings aren't applied immediately right after a reboot:
 
