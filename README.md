@@ -1,6 +1,6 @@
 > [!IMPORTANT]
-> In the very near future, I will discontinue all legacy support. Only the latest versions of UniFi OS, the Network Application and the U5G Max firmware will be supported.
-> Ubiquiti occasionally changes things (for example, the switch from MongoDB to PostgreSQL). And I neither can nor want to have to deal with a multitude of different ways of functioning.
+> Only the latest versions of UniFi OS, the Network Application and the U5G Max firmware will be supported.
+> Ubiquiti occasionally changes things, and I neither can nor want to have to deal with a multitude of different ways of functioning.
 <p align="center"><img src="assets/menu.png" alt="u5gmax-bandfixer interactive menu" width="400"></p>
 <table>
   <tr>
@@ -18,7 +18,7 @@
 # u5gmax-bandfixer
 
 **Persistent 4G-LTE/5G band enforcement for the UniFi U5G-Max modem, managed automatically from your UCG/UDM.**  
-Works natively with both newer UniFi Network versions (**PostgreSQL**) and older versions (**MongoDB**) — the right database backend is detected automatically.
+Works natively with UniFi Network (**PostgreSQL**).
 
 ## Why This Exists
 
@@ -46,7 +46,7 @@ If your carrier shuts down 4G/5G DSS on a frequency and migrates it to a dedicat
 
 ### Requirements
 - **UCG/UDM** with root SSH access (`python3` & `curl` preinstalled; `sshpass` is installed automatically if missing)
-- **UniFi U5G-Max** (`UMBBE*`) adopted in UniFi Network
+- **UniFi U5G-Max** (`UMBBE*`) adopted in UniFi Network (PostgreSQL)
 - **Device SSH enabled** in UniFi Network: **Settings → Updates → Application "Network" → Device Updates → Device SSH Authentication**
 
 ### One-Line Install
@@ -62,7 +62,7 @@ All prompts read from `/dev/tty`, so the Interactive Band Builder works cleanly 
 <details>
 <summary><b>What <code>install.sh</code> does</b></summary>
 
-1. Detects your UniFi database backend (PostgreSQL or MongoDB).
+1. Verifies connectivity to the local UniFi Network PostgreSQL database.
 2. Launches the **Interactive Band Builder** to select your 4G/LTE and 5G NR bands.
 3. Installs `sshpass` via `apt-get` if missing.
 4. Reads Device SSH credentials and the adopted U5G-Max IP from the local UniFi database.
@@ -94,7 +94,7 @@ Or invoke any action directly via CLI:
 | `u5gmax-bandfixer logs` | `4)` | Show the last 50 lines of `band-fix.log` with live `tail -f` option. |
 | `u5gmax-bandfixer reinstall-key` | `5)` | Refresh UniFi SSH credentials from DB, rescan host key, and reinstall the public key. |
 | `u5gmax-bandfixer reboot-schedule` | `6)` | Schedule, edit, or cancel a one-time, daily, or weekly modem reboot (gateway local timezone). |
-| `u5gmax-bandfixer diag` | `7)` | Run diagnostics (bands, DB backend, modem model/IP, Device SSH state, `config` mode, SSH test). |
+| `u5gmax-bandfixer diag` | `7)` | Run diagnostics (bands, database, modem model/IP, Device SSH state, `config` mode, SSH test). |
 | `u5gmax-bandfixer update` | `8)` | Download verified updates from GitHub and migrate cron schedules automatically. |
 | `u5gmax-bandfixer uninstall` | `9)` | Confirm and completely remove `u5gmax-bandfixer`. |
 

@@ -1,5 +1,5 @@
 #!/bin/bash
-# lib.sh — Shared helpers for u5gmax-bandfixer (PostgreSQL & MongoDB)
+# lib.sh — Shared helpers for u5gmax-bandfixer (PostgreSQL)
 
 APP_NAME="u5gmax-bandfixer"
 REPO_OWNER="ManuelDrescher"
@@ -33,12 +33,10 @@ CLI_DEST="/usr/local/sbin/u5gmax-bandfixer"
 # shellcheck disable=SC2034
 ON_BOOT_HOOK="/data/on_boot.d/99-u5gmax-bandfixer.sh"
 
-# Default DB settings (can be overridden in config)
-: "${DB_MODE:=auto}"
+# Default PostgreSQL settings (can be overridden in config)
 : "${PG_HOST:=/run/postgresql}"
 : "${PG_PORT:=5434}"
 : "${PG_DB:=unifi-network}"
-: "${MONGO_URI:=localhost:27117/ace}"
 
 # Configured bands (populated by the Interactive Band Builder)
 : "${CUSTOM_LTE:=}"
@@ -453,9 +451,10 @@ modem_install_pubkey() {
     return "$_rc"
 }
 
-# --- Database abstraction layer (PostgreSQL 14/apps + MongoDB fallback) ---
+# --- UniFi Network PostgreSQL database helpers ---
 _psql_exec() {
     local _sql="$1"
+    command -v psql >/dev/null 2>&1 || return 1
     ensure_run_tmp_dir
     local _out _err _rc=0
     _out=$(mktemp "$RUN_TMP_DIR/.pg-out-XXXXXX")
@@ -478,100 +477,38 @@ _psql_exec() {
     return "$_rc"
 }
 
-_mongo_exec() {
-    local _js="$1"
-    ensure_run_tmp_dir
-    local _out _err _rc=0
-    _out=$(mktemp "$RUN_TMP_DIR/.mg-out-XXXXXX")
-    _err=$(mktemp "$RUN_TMP_DIR/.mg-err-XXXXXX")
-    lib_register_tmp "$_out" "$_err"
-    _run_bg_timeout 25 "$_out" "$_err" \
-        mongo --quiet "$MONGO_URI" --eval "$_js" || _rc=$?
-    if [ "$_rc" -eq 0 ]; then
-        tr -d '\r\n' < "$_out"
-    fi
-    rm -f "$_out" "$_err"
-    lib_unregister_tmp "$_out" "$_err"
-    return "$_rc"
-}
-
-_DETECTED_DB=""
-ensure_db_backend() {
-    if [ "$DB_MODE" = "postgres" ] || [ "$DB_MODE" = "mongo" ]; then
-        _DETECTED_DB="$DB_MODE"
+_PG_READY=0
+ensure_db_ready() {
+    if [ "$_PG_READY" -eq 1 ]; then
         return 0
     fi
-    if [ -n "$_DETECTED_DB" ]; then
+    local _probe=""
+    _probe=$(_psql_exec "SELECT 1;" 2>/dev/null) || true
+    if [ "$_probe" = "1" ]; then
+        _PG_READY=1
         return 0
-    fi
-    if command -v psql >/dev/null 2>&1; then
-        local _probe=""
-        _probe=$(_psql_exec "SELECT 1;" 2>/dev/null) || true
-        if [ "$_probe" = "1" ]; then
-            _DETECTED_DB="postgres"
-            return 0
-        fi
-    fi
-    if command -v mongo >/dev/null 2>&1; then
-        local _mprobe=""
-        _mprobe=$(_mongo_exec 'print(1)' 2>/dev/null) || true
-        if [ "$_mprobe" = "1" ]; then
-            _DETECTED_DB="mongo"
-            return 0
-        fi
     fi
     return 1
 }
 
-detect_db_backend() {
-    if ensure_db_backend; then
-        printf '%s' "$_DETECTED_DB"
-        return 0
+db_label() {
+    if ensure_db_ready 2>/dev/null; then
+        printf 'PostgreSQL (%s:%s/%s)' "$PG_HOST" "$PG_PORT" "$PG_DB"
+    else
+        printf 'unreachable'
     fi
-    printf 'none'
-    return 1
-}
-
-db_backend_label() {
-    local _b="none"
-    if ensure_db_backend 2>/dev/null; then
-        _b="$_DETECTED_DB"
-    fi
-    case "$_b" in
-        postgres) printf 'PostgreSQL (%s:%s/%s)' "$PG_HOST" "$PG_PORT" "$PG_DB" ;;
-        mongo)    printf 'MongoDB (%s)' "$MONGO_URI" ;;
-        *)        printf 'unreachable' ;;
-    esac
 }
 
 db_get_u5g_ip() {
     local _res=""
-    ensure_db_backend 2>/dev/null || return 1
-    case "$_DETECTED_DB" in
-        postgres)
-            _res=$(_psql_exec "SELECT COALESCE(NULLIF(ip, ''), inform_ip, '') FROM config.device WHERE model LIKE 'UMBBE%' AND adopted = true ORDER BY last_seen DESC NULLS LAST LIMIT 1;") || return 1
-            ;;
-        mongo)
-            _res=$(_mongo_exec 'var d=db.device.findOne({model:/^UMBBE/}); print(d ? (d.ip || d.inform_ip || "") : "")') || return 1
-            ;;
-        *) return 1 ;;
-    esac
+    _res=$(_psql_exec "SELECT COALESCE(NULLIF(ip, ''), inform_ip, '') FROM config.device WHERE model LIKE 'UMBBE%' AND adopted = true ORDER BY last_seen DESC NULLS LAST LIMIT 1;") || return 1
     [ "$_res" = "null" ] && _res=""
     printf '%s' "$_res"
 }
 
 db_get_u5g_model() {
     local _res=""
-    ensure_db_backend 2>/dev/null || return 1
-    case "$_DETECTED_DB" in
-        postgres)
-            _res=$(_psql_exec "SELECT COALESCE(model, '') FROM config.device WHERE model LIKE 'UMBBE%' AND adopted = true ORDER BY last_seen DESC NULLS LAST LIMIT 1;") || return 1
-            ;;
-        mongo)
-            _res=$(_mongo_exec 'var d=db.device.findOne({model:/^UMBBE/}); print(d ? (d.model || "") : "")') || return 1
-            ;;
-        *) return 1 ;;
-    esac
+    _res=$(_psql_exec "SELECT COALESCE(model, '') FROM config.device WHERE model LIKE 'UMBBE%' AND adopted = true ORDER BY last_seen DESC NULLS LAST LIMIT 1;") || return 1
     [ "$_res" = "null" ] && _res=""
     printf '%s' "$_res"
 }
@@ -579,16 +516,7 @@ db_get_u5g_model() {
 db_get_mgmt_field() {
     local _field="$1" _res=""
     printf '%s' "$_field" | grep -qE '^[a-zA-Z0-9_]+$' || return 1
-    ensure_db_backend 2>/dev/null || return 1
-    case "$_DETECTED_DB" in
-        postgres)
-            _res=$(_psql_exec "SELECT COALESCE((SELECT s.dynamic_part->>'${_field}' FROM config.setting s JOIN config.device d ON d.site_id = s.site_id WHERE s.key = 'mgmt' AND d.model LIKE 'UMBBE%' AND d.adopted = true ORDER BY d.last_seen DESC NULLS LAST LIMIT 1), (SELECT dynamic_part->>'${_field}' FROM config.setting WHERE key = 'mgmt' LIMIT 1), '');") || return 1
-            ;;
-        mongo)
-            _res=$(_mongo_exec "var s=db.setting.findOne({key:'mgmt'}); print(s && s.${_field} !== undefined && s.${_field} !== null ? s.${_field} : '')") || return 1
-            ;;
-        *) return 1 ;;
-    esac
+    _res=$(_psql_exec "SELECT COALESCE((SELECT s.dynamic_part->>'${_field}' FROM config.setting s JOIN config.device d ON d.site_id = s.site_id WHERE s.key = 'mgmt' AND d.model LIKE 'UMBBE%' AND d.adopted = true ORDER BY d.last_seen DESC NULLS LAST LIMIT 1), (SELECT dynamic_part->>'${_field}' FROM config.setting WHERE key = 'mgmt' LIMIT 1), '');") || return 1
     [ "$_res" = "null" ] && _res=""
     printf '%s' "$_res"
 }

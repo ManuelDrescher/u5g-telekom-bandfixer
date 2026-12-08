@@ -162,10 +162,8 @@ _last_log=-30
 while [ "$SECONDS" -lt "$_max_wait" ]; do
     IP=""
     _ip_src=""
-    if ensure_db_backend 2>/dev/null; then
-        IP=$(db_get_u5g_ip 2>/dev/null) || IP=""
-        validate_ip "$IP" && _ip_src="UniFi DB"
-    fi
+    IP=$(db_get_u5g_ip 2>/dev/null) || IP=""
+    validate_ip "$IP" && _ip_src="UniFi DB"
     if ! validate_ip "$IP" && [ -f "$LAST_IP_FILE" ]; then
         IP=$(strip_nonprintable "$(cat "$LAST_IP_FILE" 2>/dev/null || true)")
         validate_ip "$IP" && _ip_src="cached last_ip"

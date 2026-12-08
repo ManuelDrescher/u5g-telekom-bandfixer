@@ -23,7 +23,6 @@ source "$CONFIG"
 : "${SSH_USER:?CONFIG missing SSH_USER}"
 validate_ssh_user "$SSH_USER" || { log "ERROR: invalid SSH_USER in config — aborting"; exit 1; }
 : "${REBOOT_SCHEDULE:?CONFIG missing REBOOT_SCHEDULE}"
-ensure_db_backend 2>/dev/null || true
 
 # Resolve current modem IP (DB-first, fallback last_ip.txt)
 U5G_IP=$(db_get_u5g_ip 2>/dev/null) || U5G_IP=""

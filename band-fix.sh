@@ -278,7 +278,6 @@ refresh_repo_urls
 : "${SSH_USER:?CONFIG missing SSH_USER}"
 validate_ssh_user "$SSH_USER" || die "Invalid SSH_USER in config"
 resolve_band_config || die "No valid bands configured in $CONFIG (run '${APP_NAME} bands' or install.sh)"
-ensure_db_backend 2>/dev/null || true
 
 # Migrate legacy cron schedules (hourly :05 or */5) to every 2 minutes after in-place script updates
 if cron_needs_migration; then

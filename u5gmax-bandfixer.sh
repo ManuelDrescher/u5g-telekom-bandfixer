@@ -48,7 +48,7 @@ if [ -f "$CONFIG" ]; then
     source "$CONFIG" 2>/dev/null || true
     refresh_repo_urls
     resolve_band_config 2>/dev/null || true
-    ensure_db_backend 2>/dev/null || true
+    ensure_db_ready 2>/dev/null || true
 fi
 
 get_ip() {
@@ -263,7 +263,7 @@ print_header() {
     last_run=$(get_last_run)
     result=$(get_last_result)
     reboot_status=$(get_reboot_status)
-    db_lbl=$(db_backend_label)
+    db_lbl=$(db_label)
 
     clear
     printf '%b' "$C"
@@ -645,13 +645,13 @@ EOF
 
 action_diagnostics() {
     printf '\n%b=== System Diagnostics ===%b\n\n' "$Y" "$NC"
-    _DETECTED_DB=""
-    ensure_db_backend 2>/dev/null || true
+    _PG_READY=0
+    ensure_db_ready 2>/dev/null || true
     local _db _ip _model _user _en _cfg_perm
-    _db=$(db_backend_label)
+    _db=$(db_label)
     printf "  Repository:     %s\n" "$REPO_RAW_BASE"
     printf "  Active bands:   %s\n" "${BAND_SUMMARY:-(not configured)}"
-    printf "  DB backend:     %s\n" "$_db"
+    printf "  Database:       %s\n" "$_db"
     _model=$(db_get_u5g_model 2>/dev/null) || _model="(not found)"
     _ip=$(db_get_u5g_ip 2>/dev/null) || _ip="(not found)"
     _user=$(db_get_ssh_user 2>/dev/null) || _user="(not found)"
