@@ -148,7 +148,7 @@ How quickly bands are re-applied once the hardware is back online. **Please keep
 - **Verified self-healing:** Re-verifies the target IP against the local UniFi DB before ever sending the controller SSH password via `sshpass` (stored briefly in a `chmod 600` file in RAM under `/run/u5gmax-bandfixer`, never on flash or CLI args).
 - **Strict validation & verified downloads:** IPs, usernames, bands, and ICCIDs are strictly validated; logs strip control characters; remote scripts require `curl -fsSL` and pass `bash -n` before replacing local files.
 - **Read-only local DB access:** Queries PostgreSQL over the local Unix socket (`/run/postgresql`) as the `postgres` user with strict connect/statement timeouts (10 s / 15 s) and `SELECT`-only statements — the UniFi database is never modified.
-- **100% local operation:** No cloud calls or telemetry during normal operation; outbound traffic only occurs during remote installation, manual `u5gmax-bandfixer update` (GitHub), or installing missing `sshpass` via `apt-get`.
+- **100% local operation:** Outbound traffic only occurs during remote installation, manual `u5gmax-bandfixer update` (GitHub), or installing missing `sshpass` via `apt-get`.
 
 </details>
 
