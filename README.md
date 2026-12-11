@@ -172,4 +172,3 @@ Run `u5gmax-bandfixer uninstall` (or `bash /data/u5gmax-bandfixer/uninstall.sh`)
 ## Disclaimer
 
 * Not affiliated with Ubiquiti Inc. or any mobile carrier. Use at your own risk. Originally inspired by community [u5gmax-bandfix](https://github.com/royrijpma/u5gmax-bandfix) workflows and redesigned with UniFi Network PostgreSQL support and an Interactive Band Builder.
-* Created with the assistance of AI.
